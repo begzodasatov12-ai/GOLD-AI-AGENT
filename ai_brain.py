@@ -100,7 +100,7 @@ def test_connection():
     return MODEL
 
 
-def chat_with_gemini(history, user_message):
+def chat_with_gemini(history, user_message, market_context=None):
     """Conversational Uzbek trading assistant; history is a short list of role/text pairs."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -111,7 +111,12 @@ def chat_with_gemini(history, user_message):
         text = str(item.get("text", "")).strip()
         if role in ("user", "model") and text:
             contents.append({"role": role, "parts": [{"text": text[:4000]}]})
-    contents.append({"role": "user", "parts": [{"text": str(user_message)[:4000]}]})
+    live_note = ""
+    if market_context:
+        live_note = "\\n\\nLIVE MARKET CONTEXT: " + json.dumps(
+            market_context, ensure_ascii=False, separators=(",", ":")
+        )[:12000]
+    contents.append({"role": "user", "parts": [{"text": str(user_message)[:4000] + live_note}]})
     body = {
         "systemInstruction": {"parts": [{"text":
             "Sen GOLD AI AGENT ichidagi do'stona, tabiiy va o'zbek tilida gaplashadigan yordamchisan. "
@@ -121,8 +126,9 @@ def chat_with_gemini(history, user_message):
             "O'zbekcha lotin yozuvidagi og'zaki iboralar, imlo xatolari va slangni ham tushunishga harakat qil. "
             "Savollarga sodda, aniq va foydali javob ber. XAUUSD, scalping, SMC, ICT, "
             "Order Block, FVG, liquidity va risk boshqaruvini tushuntira olasan. "
-            "Jonli narx yoki real vaqt bozor ma'lumotlari so'ralganda, agar ular suhbatda "
-            "berilmagan bo'lsa, ularni ko'rdim deb da'vo qilma. Hech qachon foyda yoki signalni "
+            "Agar LIVE MARKET CONTEXT berilgan bo'lsa, XAUUSD savollarida undan foydalan va narx manbasi "
+            "hamda vaqtini ayt. Ma'lumot eskirgan yoki yo'q bo'lsa, buni ochiq ayt; narxni uydirma qilma. "
+            "Hech qachon foyda yoki signalni "
             "kafolatlama; xavf va noaniqlikni ayt. Bot hozir brokerga real order yubormaydi. "
             "Bu moliyaviy maslahat emas."
         }]},
