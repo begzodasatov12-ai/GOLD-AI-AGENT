@@ -9,6 +9,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, ContextTyp
 
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
+from strategy_engine import evaluate
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 
@@ -51,6 +52,8 @@ async def _load_feeds():
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    # Register this Telegram chat for automatic research alerts.
+    context.application.bot_data.setdefault('signal_chat_ids', set()).add(update.effective_chat.id)
     await update.effective_message.reply_text(
         "GOLD AI AGENT\n"
         "Market data: Twelve Data (1M) + XAUS (5M/15M).\n"
@@ -202,6 +205,45 @@ async def paper_status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 
+async def auto_signal_loop(app: Application) -> None:
+    """Check completed candles every minute and send each OB alert once per zone."""
+    while True:
+        try:
+            chat_ids = app.bot_data.setdefault('signal_chat_ids', set())
+            if chat_ids:
+                feeds = await _load_feeds()
+                signal = await asyncio.to_thread(evaluate, feeds['15m'], feeds['5m'], feeds['1m'])
+                if signal.get('side'):
+                    key = f\"{signal['side']}:{signal.get('zone_time')}\"
+                    if key != app.bot_data.get('last_auto_signal_key'):
+                        message = (
+                            f\"GOLD AI — YANGI {signal['side']} SIGNAL\\n\"
+                            f\"XAUUSD | M1 yopilgan sham\\n\"
+                            f\"ENTRY: {signal['entry']:.2f}\\n\"
+                            f\"STOP LOSS: {signal['stop']:.2f}\\n\"
+                            f\"TAKE PROFIT: {signal['target']:.2f}\\n\"
+                            f\"Risk/Reward: 1:3\\n\"
+                            f\"Setup: Order Block + Engulfing\\n\"
+                            f\"Vaqt: {_utc(signal['time'])}\\n\\n\"
+                            \"Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring.\"
+                        )
+                        for chat_id in tuple(chat_ids):
+                            try:
+                                await app.bot.send_message(chat_id=chat_id, text=message)
+                            except Exception:
+                                logger.exception('Automatic signal delivery failed for chat %s', chat_id)
+                        app.bot_data['last_auto_signal_key'] = key
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception('Automatic signal scan failed')
+        await asyncio.sleep(60)
+
+
+async def post_init(app: Application) -> None:
+    app.create_task(auto_signal_loop(app), name='gold-auto-signal-loop')
+
+
 async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Route persistent Telegram keyboard buttons to existing bot actions."""
     label = (update.effective_message.text or "").strip()
@@ -222,7 +264,7 @@ def main() -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN yo'q. Hosting Environment Variables bo'limiga kiriting.")
-    app = Application.builder().token(token).build()
+    app = Application.builder().token(token).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("price", price))
