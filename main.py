@@ -214,18 +214,18 @@ async def auto_signal_loop(app: Application) -> None:
                 feeds = await _load_feeds()
                 signal = await asyncio.to_thread(evaluate, feeds['15m'], feeds['5m'], feeds['1m'])
                 if signal.get('side'):
-                    key = f\"{signal['side']}:{signal.get('zone_time')}\"
+                    key = f"{signal['side']}:{signal.get('zone_time')}"
                     if key != app.bot_data.get('last_auto_signal_key'):
                         message = (
-                            f\"GOLD AI — YANGI {signal['side']} SIGNAL\\n\"
-                            f\"XAUUSD | M1 yopilgan sham\\n\"
-                            f\"ENTRY: {signal['entry']:.2f}\\n\"
-                            f\"STOP LOSS: {signal['stop']:.2f}\\n\"
-                            f\"TAKE PROFIT: {signal['target']:.2f}\\n\"
-                            f\"Risk/Reward: 1:3\\n\"
-                            f\"Setup: Order Block + Engulfing\\n\"
-                            f\"Vaqt: {_utc(signal['time'])}\\n\\n\"
-                            \"Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring.\"
+                            f"GOLD AI — YANGI {signal['side']} SIGNAL\n"
+                            f"XAUUSD | M1 yopilgan sham\n"
+                            f"ENTRY: {signal['entry']:.2f}\n"
+                            f"STOP LOSS: {signal['stop']:.2f}\n"
+                            f"TAKE PROFIT: {signal['target']:.2f}\n"
+                            f"Risk/Reward: 1:3\n"
+                            f"Setup: Order Block + Engulfing\n"
+                            f"Vaqt: {_utc(signal['time'])}\n\n"
+                            "Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring."
                         )
                         for chat_id in tuple(chat_ids):
                             try:
