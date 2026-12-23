@@ -15,6 +15,7 @@ from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 from m30_zone_strategy import analyze_m30
 from masterkey_strategy import analyze_master
+from h1_breakout_strategy import analyze_h1
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
@@ -76,7 +77,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def strategies_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     keyboard = ReplyKeyboardMarkup(
-        [[KeyboardButton("🕒 M30")], [KeyboardButton("🧠 Masterkey")], [KeyboardButton("⬅️ Asosiy menyu")]],
+        [[KeyboardButton("🕒 M30")], [KeyboardButton("🕐 H1")], [KeyboardButton("🧠 Masterkey")], [KeyboardButton("⬅️ Asosiy menyu")]],
         resize_keyboard=True, is_persistent=True,
     )
     await update.effective_message.reply_text(
@@ -84,6 +85,7 @@ async def strategies_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         "🕒 M30 — Toshkent vaqti bilan 19:30 da ochiladigan M30 sham zonasi. "
         "Keyingi sham zona high/low chegarasidan tana (close) bilan chiqsa BUY/SELL signal.\n"
         "M30 — 19:30 breakout strategiyasi.\n"
+        "H1 — Toshkent vaqti bilan 05:00 sham tanasi breakout strategiyasi.\n"
         "Masterkey — 4H/1H liquidity, OB, FU, imbalance va risk tahlili.\n"
         "Kerakli tugmani bosib alohida tahlilni oching.",
         reply_markup=keyboard,
@@ -143,6 +145,61 @@ async def m30_strategy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         "",
         "Bu strategiya alohida tahlil. Real broker orderlari yuborilmaydi. "
         "XAUUSD uchun 1 pip = 0.10 deb olingan; broker kotirovkasiga qarab tekshiring.",
+    ])
+    await msg.edit_text("\n".join(lines))
+    await update.effective_message.reply_text("Asosiy menyu", reply_markup=MAIN_KEYBOARD)
+
+
+async def h1_strategy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text("🕐 H1 — 05:00 Toshkent sham breakout tahlili...")
+    try:
+        candles = await asyncio.to_thread(get_candles, "1h", 200)
+        result = await asyncio.to_thread(analyze_h1, candles)
+    except Exception as exc:
+        await msg.edit_text(f"H1 tahlili bajarilmadi: {exc}")
+        return
+    if not result.get("ok"):
+        await msg.edit_text("🕐 H1 STRATEGIYA\n" + result.get("reason", "Ma'lumot yetarli emas."))
+        return
+    latest = result.get("latest_signal")
+    # Historical signal is not presented as a fresh alert.
+    fresh = latest and int(latest["time"]) == int(candles[-1]["time"])
+    lines = [
+        "🕐 H1 — 05:00 SHAM BREAKOUT",
+        "Vaqt zonasi: Asia/Tashkent",
+        "Trigger: 05:00 sham tanasidan tashqarida H1 yopilishi",
+        "Filtr: tana >= 10 pip va range'ning >= 50 foizi",
+        "TP: 50 pip (1 pip = 0.10 USD)",
+        "SL: 05:00 sham tanasining qarama-qarshi chegarasi",
+        "Kuniga: maksimal 1 signal",
+        "",
+    ]
+    if fresh:
+        lines.extend([
+            f"YANGI SIGNAL: {latest['side']}",
+            f"ENTRY: {latest['entry']:.2f}",
+            f"TP: {latest['tp']:.2f}",
+            f"SL: {latest['sl']:.2f}",
+            f"05:00 tana: {latest['ref_low']:.2f}–{latest['ref_high']:.2f}",
+            f"Vaqt: {_utc(latest['time'])}",
+        ])
+    elif result.get("open_trade"):
+        t = result["open_trade"]
+        lines.extend([
+            f"OCHIQ SETUP: {t['side']}",
+            f"ENTRY: {t['entry']:.2f} | TP: {t['tp']:.2f} | SL: {t['sl']:.2f}",
+            f"Signal vaqti: {_utc(t['time'])}",
+        ])
+    else:
+        lines.append("SIGNAL: WAIT — so'nggi yopilgan H1 shamda yangi breakout yo'q.")
+    total = result["wins"] + result["losses"]
+    lines.extend([
+        "",
+        "📊 YUKLANGAN H1 TARIXI BO'YICHA",
+        f"Signals: {result['total_signals']} | WIN: {result['wins']} | LOSS: {result['losses']} | Vaqt tugadi: {result['timeouts']}",
+        f"Win Rate: {result['win_rate']:.1f}%" if result["win_rate"] is not None else "Win Rate: —",
+        result["note"],
+        "Bu tarixiy OHLC simulyatsiya; spread, slippage va broker ijrosi kiritilmagan. Real order yuborilmaydi.",
     ])
     await msg.edit_text("\n".join(lines))
     await update.effective_message.reply_text("Asosiy menyu", reply_markup=MAIN_KEYBOARD)
@@ -472,6 +529,32 @@ async def auto_signal_loop(app: Application) -> None:
         try:
             chat_ids = app.bot_data.setdefault('signal_chat_ids', set())
             if chat_ids:
+                # H1 05:00 body breakout: inspect completed H1 bars on every scan.
+                try:
+                    h1_candles = await asyncio.to_thread(get_candles, "1h", 200)
+                    h1_result = await asyncio.to_thread(analyze_h1, h1_candles)
+                    h1_signal = h1_result.get("latest_signal") if h1_result.get("ok") else None
+                    if h1_signal and int(h1_signal["time"]) == int(h1_candles[-1]["time"]):
+                        h1_key = f"H1:{h1_signal['day']}:{h1_signal['side']}"
+                        if h1_key != app.bot_data.get("last_h1_signal_key"):
+                            h1_message = (
+                                f"GOLD AI — H1 YANGI {h1_signal['side']} SIGNAL\\n"
+                                "Strategiya: 05:00 Tashkent sham breakout\\n"
+                                f"ENTRY: {h1_signal['entry']:.2f}\\n"
+                                f"STOP LOSS: {h1_signal['sl']:.2f}\\n"
+                                f"TAKE PROFIT: {h1_signal['tp']:.2f} (50 pip)\\n"
+                                f"05:00 sham tanasi: {h1_signal['ref_low']:.2f}–{h1_signal['ref_high']:.2f}\\n"
+                                f"Signal vaqti: {_utc(h1_signal['time'])}\\n\\n"
+                                "Tahliliy signal, real broker orderi yuborilmaydi."
+                            )
+                            for chat_id in tuple(chat_ids):
+                                try:
+                                    await app.bot.send_message(chat_id=chat_id, text=h1_message)
+                                except Exception:
+                                    logger.exception("H1 automatic alert failed for chat %s", chat_id)
+                            app.bot_data["last_h1_signal_key"] = h1_key
+                except Exception:
+                    logger.exception("H1 automatic strategy scan failed")
                 feeds = await _load_feeds()
                 signal = await asyncio.to_thread(evaluate, feeds['15m'], feeds['5m'], feeds['1m'])
                 if signal.get('side'):
@@ -534,6 +617,7 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "📡 Bozor tahlili": live_market_analysis_cmd,
         "📚 Strategiyalar": strategies_menu,
         "🕒 M30": m30_strategy_cmd,
+        "🕐 H1": h1_strategy_cmd,
         "🧠 Masterkey": masterkey_strategy_cmd,
     }
     action = actions.get(label)
