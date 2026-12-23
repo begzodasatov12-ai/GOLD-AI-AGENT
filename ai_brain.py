@@ -47,7 +47,13 @@ def review_setup(m15, m5, m1, setup):
     try:
         with urlopen(req, timeout=20) as response:
             data = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        except Exception:
+            detail = ""
+        raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise GeminiError(f"Gemini API so'rovi bajarilmadi: {type(exc).__name__}") from exc
     try:
         verdict = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
@@ -82,6 +88,12 @@ def test_connection():
             raise GeminiError("Gemini test javobi tasdiqlanmadi.")
     except GeminiError:
         raise
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+    except HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        except Exception:
+            detail = ""
+        raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
         raise GeminiError(f"Gemini ulanish xatosi: {type(exc).__name__}") from exc
     return MODEL
