@@ -142,6 +142,7 @@ async def m30_strategy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         "XAUUSD uchun 1 pip = 0.10 deb olingan; broker kotirovkasiga qarab tekshiring.",
     ])
     await msg.edit_text("\n".join(lines))
+    await update.effective_message.reply_text("Asosiy menyu", reply_markup=MAIN_KEYBOARD)
 
 
 async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
