@@ -10,7 +10,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, ContextTyp
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
 from strategy_engine import evaluate
-from ai_brain import review_setup, test_connection, chat_with_gemini, GeminiError
+from ai_brain import review_setup, test_connection, chat_with_gemini, analyze_live_market, GeminiError
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 
@@ -23,7 +23,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
         [KeyboardButton("🕯 Shamlar"), KeyboardButton("🧪 Backtest")],
         [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
-        [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
+        [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],\n        [KeyboardButton("📡 Bozor tahlili")],
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -252,6 +252,26 @@ async def gemini_chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     await msg.edit_text(answer[:3900])
 
 
+async def live_market_analysis_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text(
+        "📡 XAUUSD M1/M5/M15 ma'lumotlari olinmoqda, Trade AI tahlil qilmoqda..."
+    )
+    try:
+        feeds = await _load_feeds()
+        spot = await asyncio.to_thread(get_spot)
+        analysis = await asyncio.to_thread(
+            analyze_live_market, feeds["15m"], feeds["5m"], feeds["1m"], spot
+        )
+    except (MarketDataError, GeminiError) as exc:
+        await msg.edit_text(f"Bozor tahlili bajarilmadi: {exc}")
+        return
+    except Exception as exc:
+        logger.exception("Live market analysis failed")
+        await msg.edit_text(f"Bozor tahlilida kutilmagan xato: {type(exc).__name__}")
+        return
+    await msg.edit_text("📡 TRADE AI — XAUUSD BOZOR TAHLILI\\n\\n" + analysis[:3900])
+
+
 async def auto_signal_loop(app: Application) -> None:
     """Check completed candles every minute and send each OB alert once per zone."""
     while True:
@@ -316,7 +336,7 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "▶️ Paper step": paper_step_cmd,
         "📈 Paper hisob": paper_status_cmd,
         "🧠 AI tekshiruv": ai_test_cmd,
-        "💬 Trade AI bilan suhbat": gemini_chat_cmd,
+        "💬 Trade AI bilan suhbat": gemini_chat_cmd,\n        "📡 Bozor tahlili": live_market_analysis_cmd,
     }
     action = actions.get(label)
     if action:
@@ -339,7 +359,7 @@ def main() -> None:
     app.add_handler(CommandHandler("paper_step", paper_step_cmd))
     app.add_handler(CommandHandler("paper_status", paper_status_cmd))
     app.add_handler(CommandHandler("ai_test", ai_test_cmd))
-    app.add_handler(CommandHandler("chat", gemini_chat_cmd))
+    app.add_handler(CommandHandler("chat", gemini_chat_cmd))\n    app.add_handler(CommandHandler("market_analysis", live_market_analysis_cmd))
     app.add_handler(CommandHandler("stopchat", stop_chat_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_button))
     logger.info("GOLD AI Telegram bot starting")
