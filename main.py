@@ -58,7 +58,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "GOLD AI AGENT\n"
         "Market data: Twelve Data (1M) + XAUS (5M/15M).\n"
         "Strategiya: SMC/ICT/Liquidity/Price Action + volume proxy.\n"
-        "Real BUY/SELL va broker orderlari o'chiq.\n\n"
+        "Avtomatik BUY/SELL alertlar: ON (faqat Telegram xabari). Broker orderlari o'chiq.\n\n"
         "/status — agent holati\n"
         "/price — indikativ XAUUSD spot\n"
         "/candles — M1/M5/M15 diagnostika\n"
@@ -80,7 +80,7 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "GOLD AI holati: RESEARCH / PAPER ONLY\n"
         "Market-data: Twelve Data (1M) + XAUS (5M/15M)\n"
         f"{price_line}\n"
-        "Real savdo va signal ijrosi: OFF"
+        "Avtomatik Telegram alert: ON | Real broker savdosi: OFF"
     )
 
 
@@ -124,7 +124,7 @@ async def candles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         lines.extend([f"Data gate: {overview['status']}", overview["reason"]])
     else:
         lines.append("Data gate: NO_TRADE — barcha timeframe ma'lumoti tayyor emas.")
-    lines.append("\nReal BUY/SELL signallari o'chiq.")
+    lines.append("\nAvtomatik alert kuzatuvi faol; brokerga real order yuborilmaydi.")
     await message.edit_text("\n".join(lines))
 
 
