@@ -6,7 +6,7 @@ def run_backtest(m15, m5, m1, starting_balance=1000.0, risk_pct=0.5):
     balance = float(starting_balance)
     risk_fraction = float(risk_pct) / 100.0
     trades = []
-    last_sweep_time = None
+    last_zone_time = None
     i = 80
     while i < len(m1) - 1:
         now = m1[i]["time"]
@@ -19,11 +19,11 @@ def run_backtest(m15, m5, m1, starting_balance=1000.0, risk_pct=0.5):
         if not signal.get("side") or signal.get("time") != now:
             i += 1
             continue
-        sweep_time = h5[-1]["time"]
-        if sweep_time == last_sweep_time:
+        zone_time = signal.get("zone_time", signal["time"])
+        if zone_time == last_zone_time:
             i += 1
             continue
-        last_sweep_time = sweep_time
+        last_zone_time = zone_time
         risk_cash = balance * risk_fraction
         outcome, exit_price, exit_time = "OPEN", None, None
         j = i + 1
