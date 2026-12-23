@@ -113,7 +113,7 @@ def chat_with_gemini(history, user_message, market_context=None):
             contents.append({"role": role, "parts": [{"text": text[:4000]}]})
     live_note = ""
     if market_context:
-        live_note = "\\n\\nLIVE MARKET CONTEXT: " + json.dumps(
+        live_note = "\n\nLIVE MARKET CONTEXT: " + json.dumps(
             market_context, ensure_ascii=False, separators=(",", ":")
         )[:12000]
     contents.append({"role": "user", "parts": [{"text": str(user_message)[:4000] + live_note}]})
