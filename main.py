@@ -23,7 +23,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
         [KeyboardButton("🕯 Shamlar"), KeyboardButton("🧪 Backtest")],
         [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
-        [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Gemini bilan suhbat")],
+        [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -60,7 +60,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "GOLD AI AGENT\n"
         "Market data: Twelve Data (1M) + XAUS (5M/15M).\n"
         "Strategiya: SMC/ICT/Liquidity/Price Action + volume proxy.\n"
-        "Gemini AI review: API kalit sozlangan bo'lsa faol. Faqat AI tasdig'idan o'tgan signal yuboriladi. Real broker orderlari o'chiq.\n\n"
+        "Trade AI tekshiruvi: API kalit sozlangan bo'lsa faol. Faqat AI tasdig'idan o'tgan signal yuboriladi. Real broker orderlari o'chiq.\n\n"
         "/status — agent holati\n"
         "/price — indikativ XAUUSD spot\n"
         "/candles — M1/M5/M15 diagnostika\n"
@@ -82,7 +82,7 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "GOLD AI holati: RESEARCH / PAPER ONLY\n"
         "Market-data: Twelve Data (1M) + XAUS (5M/15M)\n"
         f"{price_line}\n"
-        "Gemini AI review: " + ("ON" if os.getenv("GEMINI_API_KEY") else "OFF") + " | Real broker savdosi: OFF"
+        "Trade AI tekshiruvi: " + ("ON" if os.getenv("GEMINI_API_KEY") else "OFF") + " | Real broker savdosi: OFF"
     )
 
 
@@ -209,7 +209,7 @@ async def paper_status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 async def ai_test_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = await update.effective_message.reply_text("Gemini AI bilan ulanish tekshirilmoqda...")
+    msg = await update.effective_message.reply_text("Trade AI bilan ulanish tekshirilmoqda...")
     try:
         model = await asyncio.to_thread(test_connection)
         await msg.edit_text(f"🧠 GEMINI AI: ULANDI\nModel: {model}\nAI mavjud strategiya setupini tasdiqlash yoki rad etish uchun tekshiradi.")
@@ -222,7 +222,7 @@ async def gemini_chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     context.user_data["gemini_chat_mode"] = True
     context.user_data["gemini_chat_history"] = []
     await update.effective_message.reply_text(
-        "💬 Gemini bilan suhbat boshlandi! Savolingizni yozing.\n"
+        "💬 Trade AI bilan suhbat boshlandi! Savolingizni yozing.\n"
         "Suhbatni tugatish uchun /stopchat yuboring.\n"
         "Eslatma: Gemini bu rejimda jonli narxni avtomatik ko'rmaydi."
     )
@@ -231,7 +231,7 @@ async def gemini_chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 async def stop_chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data["gemini_chat_mode"] = False
     context.user_data.pop("gemini_chat_history", None)
-    await update.effective_message.reply_text("Gemini suhbati tugatildi.")
+    await update.effective_message.reply_text("Trade AI suhbati tugatildi.")
 
 
 async def gemini_chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -240,12 +240,12 @@ async def gemini_chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     user_text = (update.effective_message.text or "").strip()
     if not user_text:
         return
-    msg = await update.effective_message.reply_text("🧠 Gemini o'ylayapti...")
+    msg = await update.effective_message.reply_text("🧠 Trade AI o'ylayapti...")
     history = context.user_data.setdefault("gemini_chat_history", [])
     try:
         answer = await asyncio.to_thread(chat_with_gemini, history, user_text)
     except GeminiError as exc:
-        await msg.edit_text(f"Gemini xatosi: {exc}")
+        await msg.edit_text(f"Trade AI xatosi: {exc}")
         return
     history.extend([{"role": "user", "text": user_text}, {"role": "model", "text": answer}])
     context.user_data["gemini_chat_history"] = history[-12:]
@@ -280,7 +280,7 @@ async def auto_signal_loop(app: Application) -> None:
                                 f"TAKE PROFIT: {signal['target']:.2f}\n"
                                 f"Risk/Reward: 1:3\n"
                                 f"Setup: Order Block + Engulfing\n"
-                                f"Gemini AI: TASDIQLADI ({ai_verdict['confidence']}%)\n"
+                                f"Trade AI: TASDIQLADI ({ai_verdict['confidence']}%)\n"
                                 f"AI izohi: {ai_verdict['reason']}\n"
                                 f"Vaqt: {_utc(signal['time'])}\n\n"
                                 "Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring."
@@ -292,7 +292,7 @@ async def auto_signal_loop(app: Application) -> None:
                                     logger.exception('Automatic signal delivery failed for chat %s', chat_id)
                             app.bot_data['last_auto_signal_key'] = key
                         else:
-                            logger.info("Gemini rejected candidate: %s (%s%%)",
+                            logger.info("Trade AI rejected candidate: %s (%s%%)",
                                         ai_verdict["reason"], ai_verdict["confidence"])
         except asyncio.CancelledError:
             raise
@@ -316,7 +316,7 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "▶️ Paper step": paper_step_cmd,
         "📈 Paper hisob": paper_status_cmd,
         "🧠 AI tekshiruv": ai_test_cmd,
-        "💬 Gemini bilan suhbat": gemini_chat_cmd,
+        "💬 Trade AI bilan suhbat": gemini_chat_cmd,
     }
     action = actions.get(label)
     if action:
