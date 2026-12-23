@@ -23,6 +23,8 @@ TIMEFRAMES = {
     "5m": {"range": "5d", "interval": "5m", "seconds": 300},
     "15m": {"range": "5d", "interval": "15m", "seconds": 900},
     "30m": {"range": "5d", "interval": "30m", "seconds": 1800},
+    "1h": {"range": "5d", "interval": "1h", "seconds": 3600},
+    "4h": {"range": "5d", "interval": "4h", "seconds": 14400},
 }
 
 
@@ -156,9 +158,9 @@ def _get_twelve_data_1m(limit: int = 200) -> list[dict]:
 
 
 def get_candles(timeframe: str = "5m", limit: int = 200) -> list[dict]:
-    """Use Twelve Data for 1m when configured; XAUS remains source for 5m/15m."""
+    """Use Twelve Data for 1m when configured; XAUS provides other timeframes."""
     if timeframe not in TIMEFRAMES:
-        raise MarketDataError("Timeframe faqat 1m, 5m yoki 15m bo'lishi mumkin.")
+        raise MarketDataError("Timeframe 1m, 5m, 15m, 30m, 1h yoki 4h bo'lishi mumkin.")
 
     if timeframe == "1m" and os.getenv("TWELVE_DATA_API_KEY", "").strip():
         return _get_twelve_data_1m(limit)
