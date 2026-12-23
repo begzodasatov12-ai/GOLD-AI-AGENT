@@ -145,3 +145,79 @@ def chat_with_gemini(history, user_message):
         return answer[:3500]
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise GeminiError("Gemini chat javobi bo'sh yoki noto'g'ri formatda.") from exc
+
+
+
+def analyze_live_market(m15, m5, m1, spot):
+    """Generate an independent, data-grounded XAUUSD market analysis (not an order)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise GeminiError("GEMINI_API_KEY FadeHost Environment Variables ichida topilmadi.")
+
+    def compact(candles, count):
+        return [{
+            "time_utc": int(c["time"]),
+            "open": round(float(c["open"]), 2),
+            "high": round(float(c["high"]), 2),
+            "low": round(float(c["low"]), 2),
+            "close": round(float(c["close"]), 2),
+            "volume_proxy": round(float(c.get("volume", 0)), 2),
+        } for c in candles[-count:]]
+
+    market = {
+        "symbol": "XAUUSD",
+        "spot_indicative_usd_per_oz": round(float(spot["price"]), 2),
+        "spot_source": spot.get("source", "unknown"),
+        "spot_as_of": spot.get("price_as_of"),
+        "timeframes": {
+            "M15": compact(m15, 80),
+            "M5": compact(m5, 100),
+            "M1": compact(m1, 120),
+        },
+    }
+    prompt = (
+        "Sen professional, ehtiyotkor XAUUSD market analystisan. Quyidagi REAL uzatilgan OHLCV "
+        "ma'lumotlarini mustaqil tahlil qil; faqat eski OB+engulfing strategiyasiga bog'lanib qolma. "
+        "M15 kontekst/trend, M5 market structure va liquidity, M1 entry triggerni bahola. "
+        "SMC/ICT: BOS/CHOCH, liquidity sweep, Order Block, FVG, displacement va support/resistance "
+        "kabi tushunchalarni faqat ma'lumot tasdiqlasa ishlat. Ma'lumot yetarli bo'lmasa ochiq ayt. "
+        "Bitta eng yaxshi hozirgi ssenariyni yoz: BUY, SELL yoki NO TRADE. BUY/SELL uchun entry "
+        "zonasi, invalidation/SL, TP1 va TP2 taklif qil; risk-reward kamida 1:3 bo'lmasa setupni "
+        "NO TRADE deb belgilagin. Aniq narxlarni OHLC diapazoniga tayab tanla, uydirma qilma. "
+        "Agar trigger hali yuz bermagan bo'lsa, shartli triggerni yoz va hozir kirishni tavsiya qilma. "
+        "Keyin yangi/alternativ strategiya g'oyasini (qoidalari, timeframe, trigger, invalidation) "
+        "taklif qil, lekin uni sinovdan o'tgan deb aytma. Yakunda risklar va data vaqtini ko'rsat. "
+        "OHLCV volume haqiqiy bid/ask delta yoki order book emas. Bu faqat tahlil, broker orderi emas. "
+        "O'zbek tilida, ixcham sarlavhalar va raqamlangan narxlar bilan javob ber. "
+        "Hech qanday foyda yoki aniqlikni kafolatlama. DATA: " +
+        json.dumps(market, separators=(",", ":"))
+    )
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1100},
+    }
+    req = Request(
+        f"{BASE_URL}/{MODEL}:generateContent",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key,
+                 "User-Agent": "GOLD-AI-AGENT/1.0"},
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=40) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        except Exception:
+            detail = ""
+        raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GeminiError(f"Trade AI tahlil so'rovi bajarilmadi: {type(exc).__name__}") from exc
+    try:
+        answer = "".join(part.get("text", "") for part in data["candidates"][0]["content"]["parts"]).strip()
+        if not answer:
+            raise ValueError("empty response")
+        return answer[:3900]
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise GeminiError("Trade AI tahlil javobi bo'sh yoki noto'g'ri formatda.") from exc
