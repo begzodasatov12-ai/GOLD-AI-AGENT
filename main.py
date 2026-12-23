@@ -212,9 +212,9 @@ async def ai_test_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     msg = await update.effective_message.reply_text("Gemini AI bilan ulanish tekshirilmoqda...")
     try:
         model = await asyncio.to_thread(test_connection)
-        await msg.edit_text(f"🧠 GEMINI AI: ULANDI\\nModel: {model}\\nAI mavjud strategiya setupini tasdiqlash yoki rad etish uchun tekshiradi.")
+        await msg.edit_text(f"🧠 GEMINI AI: ULANDI\nModel: {model}\nAI mavjud strategiya setupini tasdiqlash yoki rad etish uchun tekshiradi.")
     except GeminiError as exc:
-        await msg.edit_text(f"🧠 GEMINI AI: XATO\\n{exc}\\nFadeHost Environment Variables ichida GEMINI_API_KEY nomini tekshiring.")
+        await msg.edit_text(f"🧠 GEMINI AI: XATO\n{exc}\nFadeHost Environment Variables ichida GEMINI_API_KEY nomini tekshiring.")
 
 async def auto_signal_loop(app: Application) -> None:
     """Check completed candles every minute and send each OB alert once per zone."""
