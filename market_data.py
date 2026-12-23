@@ -22,6 +22,7 @@ TIMEFRAMES = {
     "1m": {"range": "1d", "interval": "1m", "seconds": 60},
     "5m": {"range": "5d", "interval": "5m", "seconds": 300},
     "15m": {"range": "5d", "interval": "15m", "seconds": 900},
+    "30m": {"range": "5d", "interval": "30m", "seconds": 1800},
 }
 
 
