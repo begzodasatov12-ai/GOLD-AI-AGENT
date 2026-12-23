@@ -337,7 +337,8 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "▶️ Paper step": paper_step_cmd,
         "📈 Paper hisob": paper_status_cmd,
         "🧠 AI tekshiruv": ai_test_cmd,
-        "💬 Trade AI bilan suhbat": gemini_chat_cmd,\n        "📡 Bozor tahlili": live_market_analysis_cmd,
+        "💬 Trade AI bilan suhbat": gemini_chat_cmd,
+        "📡 Bozor tahlili": live_market_analysis_cmd,
     }
     action = actions.get(label)
     if action:
