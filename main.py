@@ -14,6 +14,7 @@ from ai_brain import review_setup, test_connection, chat_with_gemini, analyze_li
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 from m30_zone_strategy import analyze_m30
+from masterkey_strategy import analyze_master
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
@@ -75,14 +76,16 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def strategies_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     keyboard = ReplyKeyboardMarkup(
-        [[KeyboardButton("🕒 M30")], [KeyboardButton("⬅️ Asosiy menyu")]],
+        [[KeyboardButton("🕒 M30")], [KeyboardButton("🧠 Masterkey")], [KeyboardButton("⬅️ Asosiy menyu")]],
         resize_keyboard=True, is_persistent=True,
     )
     await update.effective_message.reply_text(
         "📚 STRATEGIYALAR BO'LIMI\n\n"
         "🕒 M30 — Toshkent vaqti bilan 19:30 da ochiladigan M30 sham zonasi. "
         "Keyingi sham zona high/low chegarasidan tana (close) bilan chiqsa BUY/SELL signal.\n"
-        "M30 tugmasini bosib alohida tahlilni oching.",
+        "M30 — 19:30 breakout strategiyasi.\n"
+        "Masterkey — 4H/1H liquidity, OB, FU, imbalance va risk tahlili.\n"
+        "Kerakli tugmani bosib alohida tahlilni oching.",
         reply_markup=keyboard,
     )
 
@@ -140,6 +143,62 @@ async def m30_strategy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         "",
         "Bu strategiya alohida tahlil. Real broker orderlari yuborilmaydi. "
         "XAUUSD uchun 1 pip = 0.10 deb olingan; broker kotirovkasiga qarab tekshiring.",
+    ])
+    await msg.edit_text("\n".join(lines))
+    await update.effective_message.reply_text("Asosiy menyu", reply_markup=MAIN_KEYBOARD)
+
+
+async def masterkey_strategy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text(
+        "🧠 MASTERKEY — 4H/1H/30M/15M/5M/1M shamlar olinmoqda..."
+    )
+    tfs = ("4h", "1h", "30m", "15m", "5m", "1m")
+    results = await asyncio.gather(
+        *(asyncio.to_thread(get_candles, tf, 200) for tf in tfs),
+        asyncio.to_thread(get_spot),
+        return_exceptions=True,
+    )
+    feeds = {}
+    errors = []
+    for tf, result in zip(tfs, results[:-1]):
+        if isinstance(result, Exception):
+            errors.append(f"{tf.upper()}: {result}")
+        else:
+            feeds[tf] = result
+    spot = results[-1]
+    if errors or isinstance(spot, Exception):
+        details = errors + ([f"SPOT: {spot}"] if isinstance(spot, Exception) else [])
+        await msg.edit_text("MASTERKEY tahlili uchun ma'lumot yetarli emas:\n" + "\n".join(details))
+        return
+    result = await asyncio.to_thread(analyze_master, feeds, spot)
+    if not result.get("ok"):
+        await msg.edit_text("🧠 MASTERKEY\n" + result.get("reason", "Ma'lumot yetarli emas."))
+        return
+    lines = [
+        "🧠 THE MANIPULATION MASTERKEY — XAUUSD",
+        f"Spot: {spot['price']:.2f} | manba: {spot.get('source')} | holat: {spot.get('status')}",
+        f"Bias (4H/1H): {result['bias']}",
+        f"Final Liquidity Target: {result['final']}",
+        f"Liquidity: {result['sweep']} | {result['left']}",
+        f"Active Zone (OB/Strong): {result['zone']}",
+        f"FU Signal: {result['fu']} | ishonchlilik: {result['confidence']}",
+        f"M1 tasdiq: {'BOR' if result['ltf_ok'] else 'YO‘Q'}",
+        f"Imbalance Note: {result['imbalance']}",
+        f"Decision: {result['decision']}",
+    ]
+    if result["decision"] in ("BUY", "SELL"):
+        lines.append(
+            f"Setup: Entry {result['entry']} | SL {result['sl']:.2f} | "
+            f"TP1 (BE): {result['tp1']:.2f} | TP2/Swing: {result['tp2']:.2f}"
+        )
+    else:
+        lines.append("Setup: Entry — | SL — | TP1 — | TP2 — (tasdiq kutilmoqda)")
+    lines.extend([
+        f"Risk / Invalidatsiya: {result['invalid']}",
+        f"Izoh: {result['reason']}",
+        "",
+        "Eslatma: bu qoidaviy OHLCV evristik tahlil; haqiqiy institutsional order flow yoki order-book emas. "
+        "Kafolat yo‘q, real broker orderlari yuborilmaydi.",
     ])
     await msg.edit_text("\n".join(lines))
     await update.effective_message.reply_text("Asosiy menyu", reply_markup=MAIN_KEYBOARD)
@@ -475,6 +534,7 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "📡 Bozor tahlili": live_market_analysis_cmd,
         "📚 Strategiyalar": strategies_menu,
         "🕒 M30": m30_strategy_cmd,
+        "🧠 Masterkey": masterkey_strategy_cmd,
     }
     action = actions.get(label)
     if action:
