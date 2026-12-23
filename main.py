@@ -189,7 +189,8 @@ async def paper_step_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         elif kind in ("TP", "SL"):
             lines.append(f"Bitim yopildi: {kind} | PnL ${event['pnl']:+.2f}")
         else:
-            lines.append(f"{kind}: {event.get('reason', 'Hozircha setup yo\'q')}")
+            reason = event.get("reason") or "Hozircha setup mavjud emas"
+            lines.append(f"{kind}: {reason}")
     lines.append(f"Balans: ${result['balance']:.2f} | ochiq: {result['open']} | yopilgan: {result['closed']}")
     lines.append("Paper step faqat buyruq berilganda yangilanadi; real savdo yo'q.")
     await msg.edit_text("\n".join(lines))
