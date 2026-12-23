@@ -10,6 +10,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, ContextTyp
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
 from strategy_engine import evaluate
+from ai_brain import review_setup, GeminiError
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 
@@ -58,7 +59,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "GOLD AI AGENT\n"
         "Market data: Twelve Data (1M) + XAUS (5M/15M).\n"
         "Strategiya: SMC/ICT/Liquidity/Price Action + volume proxy.\n"
-        "Avtomatik BUY/SELL alertlar: ON (faqat Telegram xabari). Broker orderlari o'chiq.\n\n"
+        "Gemini AI review: API kalit sozlangan bo'lsa faol. Faqat AI tasdig'idan o'tgan signal yuboriladi. Real broker orderlari o'chiq.\n\n"
         "/status — agent holati\n"
         "/price — indikativ XAUUSD spot\n"
         "/candles — M1/M5/M15 diagnostika\n"
@@ -80,7 +81,7 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "GOLD AI holati: RESEARCH / PAPER ONLY\n"
         "Market-data: Twelve Data (1M) + XAUS (5M/15M)\n"
         f"{price_line}\n"
-        "Avtomatik Telegram alert: ON | Real broker savdosi: OFF"
+        "Gemini AI review: " + ("ON" if os.getenv("GEMINI_API_KEY") else "OFF") + " | Real broker savdosi: OFF"
     )
 
 
@@ -216,23 +217,37 @@ async def auto_signal_loop(app: Application) -> None:
                 if signal.get('side'):
                     key = f"{signal['side']}:{signal.get('zone_time')}"
                     if key != app.bot_data.get('last_auto_signal_key'):
-                        message = (
-                            f"GOLD AI — YANGI {signal['side']} SIGNAL\n"
-                            f"XAUUSD | M1 yopilgan sham\n"
-                            f"ENTRY: {signal['entry']:.2f}\n"
-                            f"STOP LOSS: {signal['stop']:.2f}\n"
-                            f"TAKE PROFIT: {signal['target']:.2f}\n"
-                            f"Risk/Reward: 1:3\n"
-                            f"Setup: Order Block + Engulfing\n"
-                            f"Vaqt: {_utc(signal['time'])}\n\n"
-                            "Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring."
-                        )
-                        for chat_id in tuple(chat_ids):
-                            try:
-                                await app.bot.send_message(chat_id=chat_id, text=message)
-                            except Exception:
-                                logger.exception('Automatic signal delivery failed for chat %s', chat_id)
-                        app.bot_data['last_auto_signal_key'] = key
+                        try:
+                            ai_verdict = await asyncio.to_thread(
+                                review_setup, feeds['15m'], feeds['5m'], feeds['1m'], signal
+                            )
+                        except GeminiError as exc:
+                            logger.warning("Gemini review unavailable; blocking alert: %s", exc)
+                            ai_verdict = {"approved": False, "confidence": 0,
+                                          "reason": "AI tekshiruvi bajarilmadi; signal bloklandi."}
+                        if ai_verdict["approved"]:
+                            message = (
+                                f"GOLD AI — YANGI {signal['side']} SIGNAL\\n"
+                                f"XAUUSD | M1 yopilgan sham\\n"
+                                f"ENTRY: {signal['entry']:.2f}\\n"
+                                f"STOP LOSS: {signal['stop']:.2f}\\n"
+                                f"TAKE PROFIT: {signal['target']:.2f}\\n"
+                                f"Risk/Reward: 1:3\\n"
+                                f"Setup: Order Block + Engulfing\\n"
+                                f"Gemini AI: TASDIQLADI ({ai_verdict['confidence']}%)\\n"
+                                f"AI izohi: {ai_verdict['reason']}\\n"
+                                f"Vaqt: {_utc(signal['time'])}\\n\\n"
+                                "Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring."
+                            )
+                            for chat_id in tuple(chat_ids):
+                                try:
+                                    await app.bot.send_message(chat_id=chat_id, text=message)
+                                except Exception:
+                                    logger.exception('Automatic signal delivery failed for chat %s', chat_id)
+                            app.bot_data['last_auto_signal_key'] = key
+                        else:
+                            logger.info("Gemini rejected candidate: %s (%s%%)",
+                                        ai_verdict["reason"], ai_verdict["confidence"])
         except asyncio.CancelledError:
             raise
         except Exception:
