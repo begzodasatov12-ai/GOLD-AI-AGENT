@@ -10,7 +10,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, ContextTyp
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
 from strategy_engine import evaluate
-from ai_brain import review_setup, test_connection, GeminiError
+from ai_brain import review_setup, test_connection, chat_with_gemini, GeminiError
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 
@@ -23,7 +23,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
         [KeyboardButton("🕯 Shamlar"), KeyboardButton("🧪 Backtest")],
         [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
-        [KeyboardButton("🧠 AI tekshiruv")],
+        [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Gemini bilan suhbat")],
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -216,6 +216,42 @@ async def ai_test_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     except GeminiError as exc:
         await msg.edit_text(f"🧠 GEMINI AI: XATO\n{exc}\nFadeHost Environment Variables ichida GEMINI_API_KEY nomini tekshiring.")
 
+
+
+async def gemini_chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data["gemini_chat_mode"] = True
+    context.user_data["gemini_chat_history"] = []
+    await update.effective_message.reply_text(
+        "💬 Gemini bilan suhbat boshlandi! Savolingizni yozing.\n"
+        "Suhbatni tugatish uchun /stopchat yuboring.\n"
+        "Eslatma: Gemini bu rejimda jonli narxni avtomatik ko'rmaydi."
+    )
+
+
+async def stop_chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data["gemini_chat_mode"] = False
+    context.user_data.pop("gemini_chat_history", None)
+    await update.effective_message.reply_text("Gemini suhbati tugatildi.")
+
+
+async def gemini_chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not context.user_data.get("gemini_chat_mode"):
+        return
+    user_text = (update.effective_message.text or "").strip()
+    if not user_text:
+        return
+    msg = await update.effective_message.reply_text("🧠 Gemini o'ylayapti...")
+    history = context.user_data.setdefault("gemini_chat_history", [])
+    try:
+        answer = await asyncio.to_thread(chat_with_gemini, history, user_text)
+    except GeminiError as exc:
+        await msg.edit_text(f"Gemini xatosi: {exc}")
+        return
+    history.extend([{"role": "user", "text": user_text}, {"role": "model", "text": answer}])
+    context.user_data["gemini_chat_history"] = history[-12:]
+    await msg.edit_text(answer[:3900])
+
+
 async def auto_signal_loop(app: Application) -> None:
     """Check completed candles every minute and send each OB alert once per zone."""
     while True:
@@ -280,10 +316,13 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "▶️ Paper step": paper_step_cmd,
         "📈 Paper hisob": paper_status_cmd,
         "🧠 AI tekshiruv": ai_test_cmd,
+        "💬 Gemini bilan suhbat": gemini_chat_cmd,
     }
     action = actions.get(label)
     if action:
         await action(update, context)
+    elif context.user_data.get("gemini_chat_mode"):
+        await gemini_chat_message(update, context)
 
 
 def main() -> None:
@@ -300,6 +339,8 @@ def main() -> None:
     app.add_handler(CommandHandler("paper_step", paper_step_cmd))
     app.add_handler(CommandHandler("paper_status", paper_status_cmd))
     app.add_handler(CommandHandler("ai_test", ai_test_cmd))
+    app.add_handler(CommandHandler("chat", gemini_chat_cmd))
+    app.add_handler(CommandHandler("stopchat", stop_chat_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_button))
     logger.info("GOLD AI Telegram bot starting")
     app.run_polling()
