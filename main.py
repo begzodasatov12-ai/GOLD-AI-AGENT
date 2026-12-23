@@ -273,6 +273,30 @@ async def gemini_chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     context.user_data["gemini_chat_history"] = history[-12:]
     await msg.edit_text(answer[:3900])
 
+    # Send an annotated chart only for market/trading questions, not casual chat.
+    chart_terms = (
+        "xau", "gold", "oltin", "narx", "price", "grafik", "chart", "trend",
+        "buy", "sell", "long", "short", "entry", "stop", "sl", "tp",
+        "take profit", "order block", "ob", "fvg", "liquidity", "likvid",
+        "smc", "ict", "bozor", "market", "m1", "m5", "m15"
+    )
+    wants_chart = any(term in user_text.lower() for term in chart_terms)
+    if wants_chart and market_context and feeds and spot:
+        try:
+            from chart_renderer import build_market_chart
+            chart = await asyncio.to_thread(build_market_chart, feeds["5m"], answer, spot)
+            await update.effective_message.reply_photo(
+                photo=chart,
+                caption="📊 XAUUSD — Trade AI suhbatidagi jonli bozor konteksti. "
+                        "Grafikdagi darajalar AI javobidan ajratiladi; NO TRADE bo'lsa, "
+                        "tasdiqlangan kirish signali yo'q."
+            )
+        except Exception as exc:
+            logger.exception("Chat chart rendering failed")
+            await update.effective_message.reply_text(
+                f"Matnli javob tayyor, lekin grafik yaratilmadi: {type(exc).__name__}"
+            )
+
 
 async def live_market_analysis_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = await update.effective_message.reply_text(
