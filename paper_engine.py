@@ -55,6 +55,9 @@ def step(m15, m5, m1, risk_pct=0.5):
         opened = db.execute("SELECT * FROM paper_trades WHERE status='OPEN' ORDER BY id").fetchall()
         events = []
         for trade in opened:
+            # Ignore the candle that opened the position; evaluate only later bars.
+            if last["time"] <= trade["opened_at"]:
+                continue
             if trade["side"] == "BUY":
                 hit_sl, hit_tp = last["low"] <= trade["stop"], last["high"] >= trade["target"]
             else:
