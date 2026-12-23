@@ -21,7 +21,7 @@ logger = logging.getLogger("gold-ai-agent")
 MAIN_KEYBOARD = ReplyKeyboardMarkup(
     [
         [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
-        [KeyboardButton("🕯 Shamlar"), KeyboardButton("🧪 Backtest")],
+        [KeyboardButton("🧪 Backtest")],
         [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
         [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
         [KeyboardButton("📡 Bozor tahlili")],
