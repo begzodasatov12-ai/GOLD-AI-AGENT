@@ -224,7 +224,8 @@ async def gemini_chat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await update.effective_message.reply_text(
         "💬 Trade AI bilan suhbat boshlandi! Savolingizni yozing.\n"
         "Suhbatni tugatish uchun /stopchat yuboring.\n"
-        "Eslatma: Trade AI bu suhbat rejimida jonli narxni avtomatik ko'rmaydi."
+        "XAUUSD bo'yicha savol bersangiz, Trade AI mavjud jonli bozor ma'lumotlarini tekshiradi. "
+        "Grafik kerakli bozor savollaridan keyin bot tomonidan alohida rasm sifatida yuborilishi mumkin."
     )
 
 
