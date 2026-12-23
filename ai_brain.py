@@ -60,3 +60,28 @@ def review_setup(m15, m5, m1, setup):
         raise GeminiError("Gemini confidence qiymati noto'g'ri.")
     return {"approved": approved and confidence >= 75, "confidence": confidence,
             "reason": reason, "model": MODEL}
+
+
+def test_connection():
+    """Make a tiny request to verify the configured Gemini API key and model."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise GeminiError("GEMINI_API_KEY topilmadi.")
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": 'Return exactly this JSON: {"connected": true}'}]}],
+        "generationConfig": {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 40},
+    }
+    req = Request(f"{BASE_URL}/{MODEL}:generateContent", data=json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                  method="POST")
+    try:
+        with urlopen(req, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        verdict = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+        if verdict.get("connected") is not True:
+            raise GeminiError("Gemini test javobi tasdiqlanmadi.")
+    except GeminiError:
+        raise
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+        raise GeminiError(f"Gemini ulanish xatosi: {type(exc).__name__}") from exc
+    return MODEL
