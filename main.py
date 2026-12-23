@@ -242,8 +242,30 @@ async def gemini_chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
     msg = await update.effective_message.reply_text("🧠 Trade AI o'ylayapti...")
     history = context.user_data.setdefault("gemini_chat_history", [])
+    market_context = None
     try:
-        answer = await asyncio.to_thread(chat_with_gemini, history, user_text)
+        feeds = await _load_feeds()
+        spot = await asyncio.to_thread(get_spot)
+        market_context = {
+            "symbol": "XAUUSD",
+            "spot_price_usd_per_oz": round(float(spot["price"]), 2),
+            "spot_source": spot.get("source", "unknown"),
+            "spot_as_of": spot.get("price_as_of"),
+            "spot_age_seconds": spot.get("age_seconds"),
+            "spot_status": spot.get("status"),
+            "candles": {
+                tf.upper(): [
+                    {"t": int(x["time"]), "o": round(float(x["open"]), 2),
+                     "h": round(float(x["high"]), 2), "l": round(float(x["low"]), 2),
+                     "c": round(float(x["close"]), 2)}
+                    for x in feeds[tf][-20:]
+                ] for tf in ("1m", "5m", "15m")
+            },
+        }
+    except (MarketDataError, KeyError, TypeError, ValueError) as exc:
+        logger.warning("Chat market context unavailable: %s", exc)
+    try:
+        answer = await asyncio.to_thread(chat_with_gemini, history, user_text, market_context)
     except GeminiError as exc:
         await msg.edit_text(f"Trade AI xatosi: {exc}")
         return
