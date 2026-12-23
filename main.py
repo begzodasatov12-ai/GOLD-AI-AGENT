@@ -270,6 +270,20 @@ async def live_market_analysis_cmd(update: Update, context: ContextTypes.DEFAULT
         await msg.edit_text(f"Bozor tahlilida kutilmagan xato: {type(exc).__name__}")
         return
     await msg.edit_text("📡 TRADE AI — XAUUSD BOZOR TAHLILI\n\n" + analysis[:3900])
+    try:
+        from chart_renderer import build_market_chart
+        chart = await asyncio.to_thread(build_market_chart, feeds["5m"], analysis, spot)
+        await update.effective_message.reply_photo(
+            photo=chart,
+            caption="📊 XAUUSD — Trade AI grafik izohi\\n"
+                    "Chiziqlar faqat tahlil matnidan ajratilgan narx darajalarini ko'rsatadi. "
+                    "NO TRADE bo'lsa, trigger tasdiqlanmagan."
+        )
+    except Exception as exc:
+        logger.exception("Market chart rendering failed")
+        await update.effective_message.reply_text(
+            f"Matnli tahlil tayyor, lekin grafik yaratilmadi: {type(exc).__name__}"
+        )
 
 
 async def auto_signal_loop(app: Application) -> None:
