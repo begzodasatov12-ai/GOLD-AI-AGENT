@@ -5,7 +5,7 @@ import os
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
-MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 class GeminiError(RuntimeError):
