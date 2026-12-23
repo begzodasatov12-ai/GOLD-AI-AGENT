@@ -72,14 +72,15 @@ def step(m15, m5, m1, risk_pct=0.5):
         open_now = db.execute("SELECT COUNT(*) FROM paper_trades WHERE status='OPEN'").fetchone()[0]
         if not open_now:
             signal = evaluate(m15, m5, m1)
+            zone_key = signal.get("zone_time", signal.get("time", last["time"]))
             exists = db.execute("SELECT 1 FROM paper_trades WHERE signal_time=?",
-                                (signal.get("time", last["time"]),)).fetchone()
+                                (zone_key,)).fetchone()
             if signal.get("side") and not exists:
                 risk_cash = state["balance"] * float(risk_pct) / 100
                 cur = db.execute("""INSERT OR IGNORE INTO paper_trades
                     (signal_time,side,entry,stop,target,risk_cash,status,opened_at)
                     VALUES(?,?,?,?,?,?,?,?)""",
-                    (signal["time"], signal["side"], signal["entry"], signal["stop"],
+                    (zone_key, signal["side"], signal["entry"], signal["stop"],
                      signal["target"], risk_cash, "OPEN", last["time"]))
                 if cur.rowcount:
                     events.append({"event": "OPEN", "side": signal["side"],
