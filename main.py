@@ -10,7 +10,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, ContextTyp
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
 from strategy_engine import evaluate
-from ai_brain import review_setup, GeminiError
+from ai_brain import review_setup, test_connection, GeminiError
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 
@@ -23,6 +23,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
         [KeyboardButton("🕯 Shamlar"), KeyboardButton("🧪 Backtest")],
         [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
+        [KeyboardButton("🧠 AI tekshiruv")],
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -206,6 +207,15 @@ async def paper_status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 
+
+async def ai_test_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text("Gemini AI bilan ulanish tekshirilmoqda...")
+    try:
+        model = await asyncio.to_thread(test_connection)
+        await msg.edit_text(f"🧠 GEMINI AI: ULANDI\\nModel: {model}\\nAI mavjud strategiya setupini tasdiqlash yoki rad etish uchun tekshiradi.")
+    except GeminiError as exc:
+        await msg.edit_text(f"🧠 GEMINI AI: XATO\\n{exc}\\nFadeHost Environment Variables ichida GEMINI_API_KEY nomini tekshiring.")
+
 async def auto_signal_loop(app: Application) -> None:
     """Check completed candles every minute and send each OB alert once per zone."""
     while True:
@@ -269,6 +279,7 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "🧪 Backtest": backtest,
         "▶️ Paper step": paper_step_cmd,
         "📈 Paper hisob": paper_status_cmd,
+        "🧠 AI tekshiruv": ai_test_cmd,
     }
     action = actions.get(label)
     if action:
@@ -288,6 +299,7 @@ def main() -> None:
     app.add_handler(CommandHandler("paper_start", paper_start))
     app.add_handler(CommandHandler("paper_step", paper_step_cmd))
     app.add_handler(CommandHandler("paper_status", paper_status_cmd))
+    app.add_handler(CommandHandler("ai_test", ai_test_cmd))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_button))
     logger.info("GOLD AI Telegram bot starting")
     app.run_polling()
