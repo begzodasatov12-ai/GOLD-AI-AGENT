@@ -130,6 +130,10 @@ def chat_with_gemini(history, user_message, market_context=None):
             "hamda vaqtini ayt. Ma'lumot eskirgan yoki yo'q bo'lsa, buni ochiq ayt; narxni uydirma qilma. "
             "Hech qachon foyda yoki signalni "
             "kafolatlama; xavf va noaniqlikni ayt. Bot hozir brokerga real order yubormaydi. "
+            "Muhim: grafik chiza olmasligingni aytma. Grafikni sen emas, botning chart_renderer moduli yaratib Telegramga alohida rasm qilib yuboradi. "
+            "Grafik avtomatik yuborilmasa, bu bot funksiyasi yoki texnik holatiga bog'liq; yubordim deb yolg'on aytma. "
+            "XAUUSD tahlilida kirish-chiqish narxlarini alohida qatorlarda ber: SIGNAL, ENTRY, STOP LOSS, TAKE PROFIT 1, TAKE PROFIT 2. "
+            "Har bir narx alohida qatorda tursin, izohlar bilan aralashtirma. Setup tasdiqlanmasa SIGNAL: NO TRADE yoz va narxlarni uydirma qilma. "
             "Bu moliyaviy maslahat emas."
         }]},
         "contents": contents,
@@ -217,7 +221,10 @@ def analyze_live_market(m15, m5, m1, spot):
         "Keyin yangi/alternativ strategiya g'oyasini (qoidalari, timeframe, trigger, invalidation) "
         "taklif qil, lekin uni sinovdan o'tgan deb aytma. Yakunda risklar va data vaqtini ko'rsat. "
         "OHLCV volume haqiqiy bid/ask delta yoki order book emas. Bu faqat tahlil, broker orderi emas. "
-        "O'zbek tilida, ixcham sarlavhalar va raqamlangan narxlar bilan javob ber. "
+        "O'zbek tilida, ixcham sarlavhalar bilan javob ber. "
+        "Kirish-chiqish darajalarini izoh matniga qo'shib yuborma; har birini alohida qatorda chiqar: "
+        "SIGNAL: BUY / SELL / NO TRADE\\nENTRY: ...\\nSTOP LOSS: ...\\nTAKE PROFIT 1: ...\\nTAKE PROFIT 2: ...\\n"
+        "NO TRADE bo'lsa ENTRY/SL/TP uchun uydirma qiymat bermagin, '—' yoz. Trigger hali yuz bermagan bo'lsa, ENTRY: tasdiq kutilmoqda deb yoz."
         "Hech qanday foyda yoki aniqlikni kafolatlama. DATA: " +
         json.dumps(market, separators=(",", ":"))
     )
