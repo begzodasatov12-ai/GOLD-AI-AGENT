@@ -1,7 +1,7 @@
-"""Confluence strategy: structure, liquidity, price action and candle-volume proxies.
+"""Order Block + Engulfing research strategy.
 
-This is a research prototype, not a claim of true order-book/order-flow data.
-All signals use completed candles only.
+Signals are evaluated only on completed candles. This is a prototype using OHLCV,
+not true order-book/order-flow data.
 """
 from __future__ import annotations
 
@@ -40,81 +40,108 @@ def _trend(candles):
     return "NEUTRAL"
 
 
-def _fvg(candles, side):
-    if len(candles) < 3:
-        return False
-    a, c = candles[-3], candles[-1]
-    return c["low"] > a["high"] if side == "BUY" else c["high"] < a["low"]
+def _find_order_block(candles, side, atr):
+    """Find the newest opposite candle followed by displacement and structure break."""
+    n = len(candles)
+    # Keep the search local; an old zone is not considered fresh.
+    start = max(5, n - 36)
+    for i in range(n - 3, start - 1, -1):
+        ob = candles[i]
+        follow = candles[i + 1:min(i + 5, n)]
+        if not follow:
+            continue
+        if side == "BUY":
+            if ob["close"] >= ob["open"]:
+                continue
+            displaced = any(
+                c["close"] > ob["high"] and
+                abs(c["close"] - c["open"]) >= atr * 0.55 and
+                c["close"] > max(x["high"] for x in candles[max(0, i - 5):i])
+                for c in follow
+            )
+        else:
+            if ob["close"] <= ob["open"]:
+                continue
+            displaced = any(
+                c["close"] < ob["low"] and
+                abs(c["close"] - c["open"]) >= atr * 0.55 and
+                c["close"] < min(x["low"] for x in candles[max(0, i - 5):i])
+                for c in follow
+            )
+        if displaced:
+            return {"low": float(ob["low"]), "high": float(ob["high"]),
+                    "time": int(ob["time"]), "index": i}
+    return None
 
 
 def evaluate(m15, m5, m1):
-    """Return a scored setup from the latest completed candles, or no setup."""
-    if len(m15) < 55 or len(m5) < 30 or len(m1) < 30:
-        return {"side": None, "reason": "Kamida M15=55, M5=30, M1=30 sham kerak."}
+    """Return a confirmed OB retest + engulfing setup, or a diagnostic reason."""
+    if len(m15) < 55 or len(m5) < 10 or len(m1) < 35:
+        return {"side": None, "reason": "Kamida M15=55, M5=10, M1=35 sham kerak."}
 
     trend = _trend(m15)
     if trend == "NEUTRAL":
         return {"side": None, "reason": "M15 trend tasdiqlanmadi."}
 
-    # Liquidity sweep: recent M5 candle pierces a prior range and closes back inside.
-    prior5 = m5[-21:-1]
-    sweepbar = m5[-1]
-    if len(prior5) < 10:
-        return {"side": None, "reason": "M5 liquidity oynasi yetarli emas."}
-    range_low = min(c["low"] for c in prior5)
-    range_high = max(c["high"] for c in prior5)
-    sweep_side = None
-    if sweepbar["low"] < range_low and sweepbar["close"] > range_low:
-        sweep_side = "BUY"
-    elif sweepbar["high"] > range_high and sweepbar["close"] < range_high:
-        sweep_side = "SELL"
-    if sweep_side != trend:
-        return {"side": None, "reason": "M5 liquidity sweep M15 trend bilan mos emas."}
-
-    recent = m1[-20:]
-    last = recent[-1]
+    recent = m1[-36:]
     atr = _atr(recent, 14)
     if not atr or atr <= 0:
         return {"side": None, "reason": "M1 ATR hisoblash uchun ma'lumot yetarli emas."}
-    body = abs(last["close"] - last["open"])
-    bullish = last["close"] > last["open"]
-    bearish = last["close"] < last["open"]
-    displacement = body >= atr * 0.55
-    structure = (
-        last["close"] > max(c["high"] for c in recent[-7:-1])
-        if trend == "BUY"
-        else last["close"] < min(c["low"] for c in recent[-7:-1])
-    )
-    fvg = _fvg(recent, trend)
-    vol_window = [c["volume"] for c in recent[-11:-1] if c["volume"] > 0]
-    volume_ok = bool(vol_window and last["volume"] >= mean(vol_window) * 1.15)
-    candle_ok = bullish if trend == "BUY" else bearish
+
+    ob = _find_order_block(recent, trend, atr)
+    if not ob:
+        return {"side": None, "reason": "M1 da displacement bilan tasdiqlangan Order Block topilmadi."}
+
+    # The zone must have formed before the current engulfing candle.
+    last, prev = recent[-1], recent[-2]
+    if ob["index"] >= len(recent) - 2:
+        return {"side": None, "reason": "Order Block hali retest uchun yetarlicha eski emas."}
+
+    overlaps_zone = last["low"] <= ob["high"] and last["high"] >= ob["low"]
+    if trend == "BUY":
+        engulfing = (
+            last["close"] > last["open"] and prev["close"] < prev["open"] and
+            last["open"] <= prev["close"] and last["close"] >= prev["open"]
+        )
+        # Price must revisit the bullish OB and close back above its upper edge.
+        confirmed = overlaps_zone and engulfing and last["close"] > ob["high"]
+        stop = ob["low"] - atr * 0.10
+        risk = last["close"] - stop
+        target = last["close"] + 3 * risk
+    else:
+        engulfing = (
+            last["close"] < last["open"] and prev["close"] > prev["open"] and
+            last["open"] >= prev["close"] and last["close"] <= prev["open"]
+        )
+        # Price must revisit the bearish OB and close back below its lower edge.
+        confirmed = overlaps_zone and engulfing and last["close"] < ob["low"]
+        stop = ob["high"] + atr * 0.10
+        risk = stop - last["close"]
+        target = last["close"] - 3 * risk
 
     checks = {
         "M15 trend": True,
-        "M5 liquidity sweep": True,
-        "M1 structure break": bool(structure),
-        "M1 displacement": bool(displacement),
-        "Fair Value Gap": bool(fvg),
-        "Volume proxy": bool(volume_ok),
-        "Price action candle": bool(candle_ok),
+        "Order Block displacement": True,
+        "OB retest": bool(overlaps_zone),
+        "Engulfing": bool(engulfing),
+        "Close confirms direction": bool(
+            last["close"] > ob["high"] if trend == "BUY" else last["close"] < ob["low"]
+        ),
     }
-    score = sum(checks.values())
-    # Three mandatory confirmations plus one extra confluence.
-    if not (structure and displacement and candle_ok) or score < 4:
-        return {"side": None, "score": score, "checks": checks,
-                "reason": f"Konfluensiya yetarli emas ({score}/7)."}
-    entry = float(last["close"])
-    swing = min(c["low"] for c in recent[-6:]) if trend == "BUY" else max(c["high"] for c in recent[-6:])
-    risk = entry - swing if trend == "BUY" else swing - entry
-    if risk <= 0 or risk > atr * 2.5:
-        return {"side": None, "score": score, "checks": checks,
-                "reason": "Stop masofasi yaroqsiz yoki juda katta."}
-    stop = swing
-    target = entry + 3 * risk if trend == "BUY" else entry - 3 * risk
+    if not confirmed:
+        failed = ", ".join(name for name, ok in checks.items() if not ok)
+        return {"side": None, "checks": checks,
+                "reason": "OB + engulfing tasdiqlanmadi: " + (failed or "qo'shimcha tasdiq yo'q")}
+
+    if risk <= 0 or risk > atr * 4:
+        return {"side": None, "checks": checks,
+                "reason": "Order Block asosidagi SL masofasi yaroqsiz yoki juda katta."}
+
     return {
-        "side": trend, "entry": entry, "stop": stop, "target": target,
-        "risk": risk, "rr": 3.0, "score": score, "checks": checks,
-        "reason": "M15 trend + M5 liquidity sweep + M1 structure/displacement konfluensiyasi.",
-        "time": last["time"],
+        "side": trend, "entry": float(last["close"]), "stop": float(stop),
+        "target": float(target), "risk": float(risk), "rr": 3.0,
+        "score": sum(checks.values()), "checks": checks,
+        "zone_time": ob["time"], "zone_low": ob["low"], "zone_high": ob["high"],
+        "time": int(last["time"]),
+        "reason": "M15 trend + M1 Order Block retest + yopilgan engulfing candle.",
     }
