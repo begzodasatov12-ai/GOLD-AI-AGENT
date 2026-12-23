@@ -13,6 +13,7 @@ from strategy_engine import evaluate
 from ai_brain import review_setup, test_connection, chat_with_gemini, analyze_live_market, GeminiError
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
+from m30_zone_strategy import analyze_m30
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
@@ -25,6 +26,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
         [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
         [KeyboardButton("📡 Bozor tahlili")],
+        [KeyboardButton("📚 Strategiyalar")],
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -69,6 +71,77 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "Eslatma: signallar tahliliy, real broker orderlari o'chiq.",
         reply_markup=MAIN_KEYBOARD
     )
+
+
+async def strategies_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    keyboard = ReplyKeyboardMarkup(
+        [[KeyboardButton("🕒 M30")], [KeyboardButton("⬅️ Asosiy menyu")]],
+        resize_keyboard=True, is_persistent=True,
+    )
+    await update.effective_message.reply_text(
+        "📚 STRATEGIYALAR BO'LIMI\n\n"
+        "🕒 M30 — Toshkent vaqti bilan 19:30 da ochiladigan M30 sham zonasi. "
+        "Keyingi sham zona high/low chegarasidan tana (close) bilan chiqsa BUY/SELL signal.\n"
+        "M30 tugmasini bosib alohida tahlilni oching.",
+        reply_markup=keyboard,
+    )
+
+
+async def m30_strategy_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text("🕒 M30 shamlar olinmoqda, zona strategiyasi hisoblanmoqda...")
+    try:
+        candles = await asyncio.to_thread(get_candles, "30m", 240)
+        result = await asyncio.to_thread(analyze_m30, candles)
+    except Exception as exc:
+        await msg.edit_text(f"M30 tahlil bajarilmadi: {exc}")
+        return
+    if not result.get("ok"):
+        await msg.edit_text("🕒 M30 STRATEGIYA\n" + result.get("reason", "Ma'lumot yetarli emas."))
+        return
+    lines = [
+        "🕒 TOSHKENT 19:30 — M30 STRATEGIYA",
+        "Zona: Toshkent vaqti 19:30 dagi M30 sham high/low",
+        "Breakout: keyingi M30 sham close zona tashqarisida",
+        f"TP: {result['tp_pips']:.0f} pips | 1 pip = {result['pip_value']:.2f} | TP masofa = {result['tp_distance']:.2f}",
+        "SL: BUY uchun zona LOW, SELL uchun zona HIGH",
+        "Maksimal ushlab turish: 40 ta M30 sham",
+        "",
+    ]
+    latest = result.get("latest_signal")
+    if latest and result.get("signal_age_bars", 999) <= 1:
+        lines.extend([
+            f"YANGI SIGNAL: {latest['side']}",
+            f"ENTRY: {latest['entry']:.2f}",
+            f"STOP LOSS: {latest['sl']:.2f}",
+            f"TAKE PROFIT: {latest['tp']:.2f}",
+            f"Zona HIGH: {latest['zone_high']:.2f} | LOW: {latest['zone_low']:.2f}",
+            f"Signal vaqti: {_utc(latest['time'])}",
+        ])
+    elif result.get("open_trade"):
+        opened = result["open_trade"]
+        lines.extend([
+            f"OCHIQ PAPER SETUP: {opened['side']}",
+            f"ENTRY: {opened['entry']:.2f}",
+            f"STOP LOSS: {opened['sl']:.2f}",
+            f"TAKE PROFIT: {opened['tp']:.2f}",
+            f"Signal vaqti: {_utc(opened['time'])}",
+        ])
+    else:
+        lines.extend(["SIGNAL: NO TRADE", "So'nggi yopilgan shamda yangi breakout yo'q."])
+    lines.extend([
+        "",
+        "📊 TARIXIY HISOB (yuklangan M30 shamlar bo'yicha)",
+        f"BUY: {result['buy_wins']} WIN / {result['buy_losses']} LOSS",
+        f"SELL: {result['sell_wins']} WIN / {result['sell_losses']} LOSS",
+        f"JAMI: {result['wins']} WIN / {result['losses']} LOSS",
+        f"Winrate: {result['win_rate']:.1f}%" if result["win_rate"] is not None else "Winrate: —",
+        f"Natija: {result['total_pips']:+.1f} pips",
+        f"Yopilgan savdolar: {result['closed']}",
+        "",
+        "Bu strategiya alohida tahlil. Real broker orderlari yuborilmaydi. "
+        "XAUUSD uchun 1 pip = 0.10 deb olingan; broker kotirovkasiga qarab tekshiring.",
+    ])
+    await msg.edit_text("\n".join(lines))
 
 
 async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -399,10 +472,14 @@ async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "🧠 AI tekshiruv": ai_test_cmd,
         "💬 Trade AI bilan suhbat": gemini_chat_cmd,
         "📡 Bozor tahlili": live_market_analysis_cmd,
+        "📚 Strategiyalar": strategies_menu,
+        "🕒 M30": m30_strategy_cmd,
     }
     action = actions.get(label)
     if action:
         await action(update, context)
+    elif label == "⬅️ Asosiy menyu":
+        await update.effective_message.reply_text("Asosiy menyu", reply_markup=MAIN_KEYBOARD)
     elif context.user_data.get("gemini_chat_mode"):
         await gemini_chat_message(update, context)
 
