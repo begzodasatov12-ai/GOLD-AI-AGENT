@@ -4,8 +4,8 @@ import os
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
+from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
 
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
@@ -15,6 +15,18 @@ from paper_engine import reset as paper_reset, status as paper_status, step as p
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger("gold-ai-agent")
+
+MAIN_KEYBOARD = ReplyKeyboardMarkup(
+    [
+        [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
+        [KeyboardButton("🕯 Shamlar"), KeyboardButton("🧪 Backtest")],
+        [KeyboardButton("▶️ Paper step"), KeyboardButton("📈 Paper hisob")],
+    ],
+    resize_keyboard=True,
+    is_persistent=True,
+)
+
+
 
 
 def _utc(timestamp: int) -> str:
@@ -50,7 +62,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/backtest — mavjud tarixda simulyatsiya\n"
         "/paper_start — $1000 virtual hisobni yangilash\n"
         "/paper_step — paper-tradingni bir qadam yuritish\n"
-        "/paper_status — virtual hisob natijasi"
+        "/paper_status — virtual hisob natijasi",
+        reply_markup=MAIN_KEYBOARD
     )
 
 
@@ -188,6 +201,23 @@ async def paper_status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     )
 
 
+
+async def menu_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Route persistent Telegram keyboard buttons to existing bot actions."""
+    label = (update.effective_message.text or "").strip()
+    actions = {
+        "📊 Holat": status,
+        "💰 Narx": price,
+        "🕯 Shamlar": candles,
+        "🧪 Backtest": backtest,
+        "▶️ Paper step": paper_step_cmd,
+        "📈 Paper hisob": paper_status_cmd,
+    }
+    action = actions.get(label)
+    if action:
+        await action(update, context)
+
+
 def main() -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
@@ -201,6 +231,7 @@ def main() -> None:
     app.add_handler(CommandHandler("paper_start", paper_start))
     app.add_handler(CommandHandler("paper_step", paper_step_cmd))
     app.add_handler(CommandHandler("paper_status", paper_status_cmd))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_button))
     logger.info("GOLD AI Telegram bot starting")
     app.run_polling()
 
