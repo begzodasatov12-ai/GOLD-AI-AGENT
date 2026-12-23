@@ -227,16 +227,16 @@ async def auto_signal_loop(app: Application) -> None:
                                           "reason": "AI tekshiruvi bajarilmadi; signal bloklandi."}
                         if ai_verdict["approved"]:
                             message = (
-                                f"GOLD AI — YANGI {signal['side']} SIGNAL\\n"
-                                f"XAUUSD | M1 yopilgan sham\\n"
-                                f"ENTRY: {signal['entry']:.2f}\\n"
-                                f"STOP LOSS: {signal['stop']:.2f}\\n"
-                                f"TAKE PROFIT: {signal['target']:.2f}\\n"
-                                f"Risk/Reward: 1:3\\n"
-                                f"Setup: Order Block + Engulfing\\n"
-                                f"Gemini AI: TASDIQLADI ({ai_verdict['confidence']}%)\\n"
-                                f"AI izohi: {ai_verdict['reason']}\\n"
-                                f"Vaqt: {_utc(signal['time'])}\\n\\n"
+                                f"GOLD AI — YANGI {signal['side']} SIGNAL\n"
+                                f"XAUUSD | M1 yopilgan sham\n"
+                                f"ENTRY: {signal['entry']:.2f}\n"
+                                f"STOP LOSS: {signal['stop']:.2f}\n"
+                                f"TAKE PROFIT: {signal['target']:.2f}\n"
+                                f"Risk/Reward: 1:3\n"
+                                f"Setup: Order Block + Engulfing\n"
+                                f"Gemini AI: TASDIQLADI ({ai_verdict['confidence']}%)\n"
+                                f"AI izohi: {ai_verdict['reason']}\n"
+                                f"Vaqt: {_utc(signal['time'])}\n\n"
                                 "Faqat tahliliy signal. Brokerga order yuborilmaydi; kirishni o'zingiz tekshiring."
                             )
                             for chat_id in tuple(chat_ids):
