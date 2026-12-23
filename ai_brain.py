@@ -97,3 +97,51 @@ def test_connection():
     except (URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
         raise GeminiError(f"Gemini ulanish xatosi: {type(exc).__name__}") from exc
     return MODEL
+
+
+def chat_with_gemini(history, user_message):
+    """Conversational Uzbek trading assistant; history is a short list of role/text pairs."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise GeminiError("GEMINI_API_KEY FadeHost Environment Variables ichida topilmadi.")
+    contents = []
+    for item in history[-12:]:
+        role = item.get("role")
+        text = str(item.get("text", "")).strip()
+        if role in ("user", "model") and text:
+            contents.append({"role": role, "parts": [{"text": text[:4000]}]})
+    contents.append({"role": "user", "parts": [{"text": str(user_message)[:4000]}]})
+    body = {
+        "systemInstruction": {"parts": [{"text":
+            "Sen GOLD AI AGENT ichidagi o'zbek tilida gaplashadigan yordamchisan. "
+            "Savollarga sodda, aniq va foydali javob ber. XAUUSD, scalping, SMC, ICT, "
+            "Order Block, FVG, liquidity va risk boshqaruvini tushuntira olasan. "
+            "Jonli narx yoki real vaqt bozor ma'lumotlari so'ralganda, agar ular suhbatda "
+            "berilmagan bo'lsa, ularni ko'rdim deb da'vo qilma. Hech qachon foyda yoki signalni "
+            "kafolatlama; xavf va noaniqlikni ayt. Bot hozir brokerga real order yubormaydi. "
+            "Bu moliyaviy maslahat emas."
+        }]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 700}
+    }
+    req = Request(f"{BASE_URL}/{MODEL}:generateContent", data=json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json", "x-goog-api-key": api_key,
+                           "User-Agent": "GOLD-AI-AGENT/1.0"}, method="POST")
+    try:
+        with urlopen(req, timeout=30) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+        except Exception:
+            detail = ""
+        raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GeminiError(f"Gemini chat so'rovi bajarilmadi: {type(exc).__name__}") from exc
+    try:
+        answer = "".join(part.get("text", "") for part in data["candidates"][0]["content"]["parts"]).strip()
+        if not answer:
+            raise ValueError("empty response")
+        return answer[:3500]
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise GeminiError("Gemini chat javobi bo'sh yoki noto'g'ri formatda.") from exc
