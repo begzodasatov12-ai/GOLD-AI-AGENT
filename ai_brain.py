@@ -1,0 +1,62 @@
+"""Gemini review layer for rule-based XAUUSD setups."""
+from __future__ import annotations
+import json
+import os
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+
+MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+class GeminiError(RuntimeError):
+    pass
+
+def review_setup(m15, m5, m1, setup):
+    """Gemini may approve/reject a candidate; it cannot invent prices or execute trades."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise GeminiError("GEMINI_API_KEY FadeHost Environment Variables ichida topilmadi.")
+
+    def compact(candles, count):
+        return [{"t": int(c["time"]), "o": round(float(c["open"]), 2),
+                 "h": round(float(c["high"]), 2), "l": round(float(c["low"]), 2),
+                 "c": round(float(c["close"]), 2), "v": round(float(c.get("volume", 0)), 2)}
+                for c in candles[-count:]]
+
+    market = {
+        "symbol": "XAUUSD",
+        "timeframes": {"M15": compact(m15, 40), "M5": compact(m5, 40), "M1": compact(m1, 50)},
+        "candidate": {"side": setup["side"], "entry": round(float(setup["entry"]), 2),
+                      "stop": round(float(setup["stop"]), 2), "target": round(float(setup["target"]), 2),
+                      "rr": 3.0, "zone_low": round(float(setup["zone_low"]), 2),
+                      "zone_high": round(float(setup["zone_high"]), 2)}
+    }
+    prompt = (
+        "You are a cautious XAUUSD setup reviewer. Analyze M15 trend, M5 structure, M1 OB retest, "
+        "engulfing, displacement, liquidity sweep, opposing liquidity and late-entry risk. "
+        "OHLCV volume is only a proxy, not real bid/ask order flow. Review the supplied candidate only. "
+        "Never invent or change prices. If evidence is mixed, reject. Approve only when evidence is coherent. "
+        "Return ONLY JSON: approved boolean, confidence integer 0-100, reason short Uzbek sentence. "
+        "Confidence is not a probability or guarantee. Data: " + json.dumps(market, separators=(",", ":"))
+    )
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json", "maxOutputTokens": 180}}
+    req = Request(f"{BASE_URL}/{MODEL}:generateContent", data=json.dumps(body).encode(),
+                  headers={"Content-Type": "application/json", "x-goog-api-key": api_key,
+                           "User-Agent": "GOLD-AI-AGENT/1.0"}, method="POST")
+    try:
+        with urlopen(req, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GeminiError(f"Gemini API so'rovi bajarilmadi: {type(exc).__name__}") from exc
+    try:
+        verdict = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+        approved = verdict.get("approved") is True
+        confidence = int(verdict.get("confidence", 0))
+        reason = str(verdict.get("reason", "AI izoh bermadi"))[:240]
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise GeminiError("Gemini javobi kutilgan JSON formatida emas.") from exc
+    if not 0 <= confidence <= 100:
+        raise GeminiError("Gemini confidence qiymati noto'g'ri.")
+    return {"approved": approved and confidence >= 75, "confidence": confidence,
+            "reason": reason, "model": MODEL}
