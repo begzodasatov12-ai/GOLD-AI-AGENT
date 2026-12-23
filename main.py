@@ -9,6 +9,8 @@ from telegram.ext import Application, CommandHandler, ContextTypes
 
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
+from backtest_engine import run_backtest
+from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
@@ -19,14 +21,36 @@ def _utc(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
+async def _load_feeds():
+    tfs = ("1m", "5m", "15m")
+    results = await asyncio.gather(
+        *(asyncio.to_thread(get_candles, tf, 200) for tf in tfs),
+        return_exceptions=True,
+    )
+    feeds, errors = {}, []
+    for tf, result in zip(tfs, results):
+        if isinstance(result, Exception):
+            errors.append(f"{tf.upper()}: {result}")
+        else:
+            feeds[tf] = result
+    if errors:
+        raise MarketDataError("; ".join(errors))
+    return feeds
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(
         "GOLD AI AGENT\n"
-        "XAUS indikativ spot va candle manbasi ulandi.\n"
-        "BUY/SELL hozircha o'chiq: strategiya backtest/paper-testdan o'tmagan.\n\n"
+        "Market data: Twelve Data (1M) + XAUS (5M/15M).\n"
+        "Strategiya: SMC/ICT/Liquidity/Price Action + volume proxy.\n"
+        "Real BUY/SELL va broker orderlari o'chiq.\n\n"
         "/status — agent holati\n"
-        "/price — XAUUSD indikativ spot narxi\n"
-        "/candles — M1/M5/M15 candle ma'lumotini tekshirish"
+        "/price — indikativ XAUUSD spot\n"
+        "/candles — M1/M5/M15 diagnostika\n"
+        "/backtest — mavjud tarixda simulyatsiya\n"
+        "/paper_start — $1000 virtual hisobni yangilash\n"
+        "/paper_step — paper-tradingni bir qadam yuritish\n"
+        "/paper_status — virtual hisob natijasi"
     )
 
 
@@ -37,10 +61,10 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     except MarketDataError as exc:
         price_line = f"XAUS spot: unavailable ({exc})"
     await update.effective_message.reply_text(
-        "GOLD AI holati: DATA CHECK\n"
-        "Market-data provider: XAUS (API key kerak emas)\n"
+        "GOLD AI holati: RESEARCH / PAPER ONLY\n"
+        "Market-data: Twelve Data (1M) + XAUS (5M/15M)\n"
         f"{price_line}\n"
-        "Signal engine: DISABLED (strategiya/backtest tasdiqlanmagan)"
+        "Real savdo va signal ijrosi: OFF"
     )
 
 
@@ -56,7 +80,7 @@ async def price(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"Holat: {quote['status']} | yoshi: {quote['age_seconds']} s\n"
         f"Vaqt: {quote['price_as_of'] or 'noma’lum'}\n"
         f"Manba: {quote['source']}\n\n"
-        "Eslatma: bu broker ijro narxi emas. Hozircha BUY/SELL tavsiyasi emas."
+        "Bu broker ijro narxi emas."
     )
 
 
@@ -67,31 +91,101 @@ async def candles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         *(asyncio.to_thread(get_candles, tf, 200) for tf in timeframes),
         return_exceptions=True,
     )
-
-    lines = ["GOLD AI — CANDLE DIAGNOSTIKA"]
-    feed_data = {}
-    for timeframe, result in zip(timeframes, results):
-        label = timeframe.upper()
+    lines, feeds = ["GOLD AI — CANDLE DIAGNOSTIKA"], {}
+    for tf, result in zip(timeframes, results):
+        label = tf.upper()
         if isinstance(result, Exception):
             lines.append(f"{label}: XATO — {result}")
             continue
-        feed_data[label] = result
+        feeds[label] = result
         latest = result[-1]
-        age = max(0, int(datetime.now(timezone.utc).timestamp()) - (latest["time"] + {"1M": 60, "5M": 300, "15M": 900}[label]))
-        lines.append(
-            f"{label}: OK | {len(result)} ta yopilgan sham\n"
-            f"Oxirgisi: {_utc(latest['time'])} | Close: {latest['close']:.2f} | yoshi: {age // 60} daq."
-        )
-
-    if len(feed_data) == 3:
-        overview = analyze(feed_data["15M"], feed_data["5M"], feed_data["1M"])
-        lines.append(f"Data gate: {overview['status']}")
-        lines.append(overview["reason"])
+        seconds = {"1M": 60, "5M": 300, "15M": 900}[label]
+        age = max(0, int(datetime.now(timezone.utc).timestamp()) - (latest["time"] + seconds))
+        source = "Twelve Data" if label == "1M" else "XAUS"
+        lines.append(f"{label} ({source}): OK | {len(result)} ta sham\nOxirgisi: {_utc(latest['time'])} | Close: {latest['close']:.2f} | yoshi: {age // 60} daq.")
+    if len(feeds) == 3:
+        overview = analyze(feeds["15M"], feeds["5M"], feeds["1M"])
+        lines.extend([f"Data gate: {overview['status']}", overview["reason"]])
     else:
         lines.append("Data gate: NO_TRADE — barcha timeframe ma'lumoti tayyor emas.")
-
-    lines.append("\nBUY/SELL signallari o'chiq. Bu tekshiruv savdo tavsiyasi emas.")
+    lines.append("\nReal BUY/SELL signallari o'chiq.")
     await message.edit_text("\n".join(lines))
+
+
+async def backtest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text("Backtest hisoblanmoqda...")
+    try:
+        f = await _load_feeds()
+        result = await asyncio.to_thread(run_backtest, f["15m"], f["5m"], f["1m"], 1000.0, 0.5)
+    except Exception as exc:
+        await msg.edit_text(f"Backtest bajarilmadi: {exc}")
+        return
+    lines = [
+        "GOLD AI — TARIXIY BACKTEST",
+        f"Boshlang'ich balans: ${result['starting_balance']:.2f}",
+        f"Yakuniy balans: ${result['ending_balance']:.2f}",
+        f"Natija: ${result['net_pnl']:+.2f}",
+        f"Yopilgan bitimlar: {result['closed']} | TP: {result['wins']} | SL: {result['losses']}",
+        f"Win rate: {result['win_rate']:.1f}%",
+        f"Risk: har bitimga {result['risk_pct']}%",
+        f"Ma'lumot: M1 {len(f['1m'])}, M5 {len(f['5m'])}, M15 {len(f['15m'])} sham",
+        result["note"],
+        "\nBu tarixiy simulyatsiya; real natijani kafolatlamaydi. Real savdo o'chiq."
+    ]
+    for trade in result["trades"][-5:]:
+        lines.append(f"{trade['side']} {trade['outcome']} | entry {trade['entry']:.2f} | PnL ${trade['pnl']:+.2f}")
+    await msg.edit_text("\n".join(lines))
+
+
+async def paper_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    balance = 1000.0
+    if context.args:
+        try:
+            balance = float(context.args[0])
+            if not 100 <= balance <= 1_000_000:
+                raise ValueError
+        except ValueError:
+            await update.effective_message.reply_text("Foydalanish: /paper_start yoki /paper_start 1000 (100–1000000)")
+            return
+    result = await asyncio.to_thread(paper_reset, balance)
+    await update.effective_message.reply_text(
+        f"Virtual hisob yangilandi. Balans: ${result['balance']:.2f}\n"
+        "Bu faqat paper-trading; real order yuborilmaydi."
+    )
+
+
+async def paper_step_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    msg = await update.effective_message.reply_text("Paper-trading qadami bajarilmoqda...")
+    try:
+        f = await _load_feeds()
+        result = await asyncio.to_thread(paper_step, f["15m"], f["5m"], f["1m"], 0.5)
+    except Exception as exc:
+        await msg.edit_text(f"Paper step bajarilmadi: {exc}")
+        return
+    lines = ["GOLD AI — PAPER TRADING"]
+    for event in result["events"]:
+        kind = event["event"]
+        if kind == "OPEN":
+            lines.append(f"VIRTUAL {event['side']} | Entry {event['entry']:.2f} | SL {event['stop']:.2f} | TP {event['target']:.2f} | risk ${event['risk_cash']:.2f}")
+        elif kind in ("TP", "SL"):
+            lines.append(f"Bitim yopildi: {kind} | PnL ${event['pnl']:+.2f}")
+        else:
+            lines.append(f"{kind}: {event.get('reason', 'Hozircha setup yo\'q')}")
+    lines.append(f"Balans: ${result['balance']:.2f} | ochiq: {result['open']} | yopilgan: {result['closed']}")
+    lines.append("Paper step faqat buyruq berilganda yangilanadi; real savdo yo'q.")
+    await msg.edit_text("\n".join(lines))
+
+
+async def paper_status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    result = await asyncio.to_thread(paper_status)
+    await update.effective_message.reply_text(
+        "GOLD AI — PAPER HISOB\n"
+        f"Boshlang'ich: ${result['initial']:.2f}\n"
+        f"Joriy balans: ${result['balance']:.2f}\n"
+        f"Yopilgan: {result['closed']} | TP: {result['wins']} | SL: {result['losses']}\n"
+        f"Win rate: {result['win_rate']:.1f}% | Ochiq bitim: {result['open']}\n"
+        "Faqat virtual natija; real orderlar yuborilmaydi."
+    )
 
 
 def main() -> None:
@@ -103,6 +197,10 @@ def main() -> None:
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("price", price))
     app.add_handler(CommandHandler("candles", candles))
+    app.add_handler(CommandHandler("backtest", backtest))
+    app.add_handler(CommandHandler("paper_start", paper_start))
+    app.add_handler(CommandHandler("paper_step", paper_step_cmd))
+    app.add_handler(CommandHandler("paper_status", paper_status_cmd))
     logger.info("GOLD AI Telegram bot starting")
     app.run_polling()
 
