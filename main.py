@@ -58,17 +58,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     # Register this Telegram chat for automatic research alerts.
     context.application.bot_data.setdefault('signal_chat_ids', set()).add(update.effective_chat.id)
     await update.effective_message.reply_text(
-        "GOLD AI AGENT\n"
-        "Market data: Twelve Data (1M) + XAUS (5M/15M).\n"
-        "Strategiya: SMC/ICT/Liquidity/Price Action + volume proxy.\n"
-        "Trade AI tekshiruvi: API kalit sozlangan bo'lsa faol. Faqat AI tasdig'idan o'tgan signal yuboriladi. Real broker orderlari o'chiq.\n\n"
-        "/status — agent holati\n"
-        "/price — indikativ XAUUSD spot\n"
-        "/candles — M1/M5/M15 diagnostika\n"
-        "/backtest — mavjud tarixda simulyatsiya\n"
-        "/paper_start — $1000 virtual hisobni yangilash\n"
-        "/paper_step — paper-tradingni bir qadam yuritish\n"
-        "/paper_status — virtual hisob natijasi",
+        "Assalomu alaykum! 👋\n"
+        "GOLD AI AGENT ishga tayyor. Bugun kuningiz qanday o'tyapti?\n\n"
+        "Bugun XAUUSD bozorini birga kuzatamiz. Nima qilamiz?\n"
+        "📡 Bozor tahlili — Trade AI bilan mustaqil tahlil\n"
+        "💰 Narx — hozirgi indikativ Gold narxi\n"
+        "🕯 Shamlar — M1/M5/M15 ma'lumot holati\n"
+        "🧪 Backtest — strategiyani tarixda sinash\n"
+        "💬 Trade AI bilan suhbat — savollaringizga javob\n\n"
+        "Eslatma: signallar tahliliy, real broker orderlari o'chiq.",
         reply_markup=MAIN_KEYBOARD
     )
 
@@ -271,7 +269,7 @@ async def live_market_analysis_cmd(update: Update, context: ContextTypes.DEFAULT
         logger.exception("Live market analysis failed")
         await msg.edit_text(f"Bozor tahlilida kutilmagan xato: {type(exc).__name__}")
         return
-    await msg.edit_text("📡 TRADE AI — XAUUSD BOZOR TAHLILI\\n\\n" + analysis[:3900])
+    await msg.edit_text("📡 TRADE AI — XAUUSD BOZOR TAHLILI\n\n" + analysis[:3900])
 
 
 async def auto_signal_loop(app: Application) -> None:
