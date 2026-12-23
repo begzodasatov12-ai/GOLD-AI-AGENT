@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import os
+import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
@@ -131,17 +132,35 @@ def chat_with_gemini(history, user_message):
     req = Request(f"{BASE_URL}/{MODEL}:generateContent", data=json.dumps(body).encode(),
                   headers={"Content-Type": "application/json", "x-goog-api-key": api_key,
                            "User-Agent": "GOLD-AI-AGENT/1.0"}, method="POST")
-    try:
-        with urlopen(req, timeout=30) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
+    data = None
+    for attempt, delay in enumerate((0, 2, 4, 8)):
+        if delay:
+            time.sleep(delay)
         try:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-        except Exception:
-            detail = ""
-        raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
-    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise GeminiError(f"Gemini chat so'rovi bajarilmadi: {type(exc).__name__}") from exc
+            with urlopen(req, timeout=30) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                continue
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")[:500]
+            except Exception:
+                detail = ""
+            if exc.code in (429, 500, 502, 503, 504):
+                raise GeminiError(
+                    f"Gemini serveri vaqtincha band (HTTP {exc.code}). "
+                    "Bir ozdan keyin qayta urinib ko'ring."
+                ) from exc
+            raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
+        except (URLError, TimeoutError) as exc:
+            if attempt < 3:
+                continue
+            raise GeminiError(
+                f"Gemini chat tarmoq xatosi: {type(exc).__name__}. Qayta urinib ko'ring."
+            ) from exc
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise GeminiError(f"Gemini chat javobi noto'g'ri: {type(exc).__name__}") from exc
     try:
         answer = "".join(part.get("text", "") for part in data["candidates"][0]["content"]["parts"]).strip()
         if not answer:
