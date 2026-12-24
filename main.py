@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import sqlite3
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
@@ -41,6 +42,95 @@ def _utc(timestamp: int) -> str:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
+def _users_db() -> str:
+    return os.getenv("USERS_DB_PATH", "gold_users.sqlite3")
+
+
+def _init_users_db() -> None:
+    with sqlite3.connect(_users_db()) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS bot_users (
+                user_id INTEGER PRIMARY KEY,
+                chat_id INTEGER NOT NULL,
+                username TEXT,
+                first_name TEXT,
+                last_name TEXT,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL
+            )
+        """)
+        db.commit()
+
+
+def _record_user(update: Update) -> None:
+    user = update.effective_user
+    chat = update.effective_chat
+    if not user or not chat:
+        return
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with sqlite3.connect(_users_db()) as db:
+        db.execute("""
+            INSERT INTO bot_users
+                (user_id, chat_id, username, first_name, last_name, first_seen, last_seen)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                chat_id=excluded.chat_id,
+                username=excluded.username,
+                first_name=excluded.first_name,
+                last_name=excluded.last_name,
+                last_seen=excluded.last_seen
+        """, (user.id, chat.id, user.username, user.first_name, user.last_name, now, now))
+        db.commit()
+
+
+def _is_admin(update: Update) -> bool:
+    configured = os.getenv("ADMIN_TELEGRAM_ID", "").strip()
+    return bool(configured.isdigit() and update.effective_user
+                and update.effective_user.id == int(configured))
+
+
+async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    await update.effective_message.reply_text(
+        f"Telegram ID: {user.id if user else 'aniqlanmadi'}"
+    )
+
+
+async def users_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _is_admin(update):
+        await update.effective_message.reply_text("⛔ Bu buyruq faqat bot administratoriga ruxsat etilgan.")
+        return
+    try:
+        with sqlite3.connect(_users_db()) as db:
+            rows = db.execute("""
+                SELECT user_id, username, first_name, last_name, first_seen, last_seen
+                FROM bot_users ORDER BY last_seen DESC
+            """).fetchall()
+    except sqlite3.Error as exc:
+        logger.exception("Could not read registered bot users")
+        await update.effective_message.reply_text(f"Foydalanuvchilar ro'yxatini o'qib bo'lmadi: {exc}")
+        return
+
+    if not rows:
+        await update.effective_message.reply_text("Hozircha /start bosgan foydalanuvchilar ro'yxati bo'sh.")
+        return
+
+    await update.effective_message.reply_text(
+        f"👥 GOLD AI — FOYDALANUVCHILAR\nJami: {len(rows)} ta\n"
+        "Ro'yxat faqat bot bilan /start orqali tanishgan foydalanuvchilarni qamrab oladi."
+    )
+    for offset in range(0, len(rows), 25):
+        lines = []
+        for user_id, username, first_name, last_name, first_seen, last_seen in rows[offset:offset + 25]:
+            display = " ".join(x for x in (first_name, last_name) if x) or "Ism ko'rsatilmagan"
+            handle = f"@{username}" if username else "username yo'q"
+            lines.append(
+                f"{offset + len(lines) + 1}. {display} | {handle}\n"
+                f"ID: {user_id}\nBirinchi kirish: {first_seen}\nOxirgi faollik: {last_seen}"
+            )
+        await update.effective_message.reply_text("\n\n".join(lines))
+
+
 async def _load_feeds():
     tfs = ("1m", "5m", "15m")
     results = await asyncio.gather(
@@ -59,8 +149,9 @@ async def _load_feeds():
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    # Register this Telegram chat for automatic research alerts.
+    # Register this Telegram chat for alerts and persist the user in the local SQLite registry.
     context.application.bot_data.setdefault('signal_chat_ids', set()).add(update.effective_chat.id)
+    await asyncio.to_thread(_record_user, update)
     await update.effective_message.reply_text(
         "Assalomu alaykum! 👋\n"
         "GOLD AI AGENT ishga tayyor. Bugun kuningiz qanday o'tyapti?\n\n"
@@ -633,8 +724,11 @@ def main() -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN yo'q. Hosting Environment Variables bo'limiga kiriting.")
+    _init_users_db()
     app = Application.builder().token(token).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("myid", my_id))
+    app.add_handler(CommandHandler("users", users_list))
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("price", price))
     app.add_handler(CommandHandler("candles", candles))
