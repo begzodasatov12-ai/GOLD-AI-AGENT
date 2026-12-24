@@ -159,15 +159,24 @@ def _validate_candles(candles: list[dict], timeframe: str, limit: int, source: s
     return completed[-safe_limit:]
 
 
-def _get_twelve_data_1m(limit: int = 200) -> list[dict]:
+def _get_twelve_data_candles(timeframe: str, limit: int = 200) -> list[dict]:
+    """Fallback OHLC candles from Twelve Data; symbol access depends on plan."""
     api_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
     if not api_key:
         raise MarketDataError("TWELVE_DATA_API_KEY FadeHost Environment Variables ichida topilmadi.")
+    interval_map = {
+        "1m": "1min",
+        "5m": "5min",
+        "15m": "15min",
+        "30m": "30min",
+        "1h": "1h",
+        "4h": "4h",
+    }
     data = _request_json(
         TWELVE_DATA_URL,
         {
             "symbol": "XAU/USD",
-            "interval": "1min",
+            "interval": interval_map[timeframe],
             "outputsize": max(50, min(int(limit), 500)),
             "timezone": "UTC",
             "apikey": api_key,
@@ -176,71 +185,76 @@ def _get_twelve_data_1m(limit: int = 200) -> list[dict]:
     values = data.get("values")
     if not isinstance(values, list) or not values:
         raise MarketDataError(
-            "Twelve Data XAU/USD uchun candle qaytarmadi. Free tarifda XAU instrumentiga ruxsat "
-            "bo'lmasligi yoki symbol boshqacha bo'lishi mumkin."
+            str(data.get("message") or
+                f"Twelve Data {timeframe} XAU/USD shamlarini qaytarmadi. Tarifda XAU/USD instrumenti mavjudligini tekshiring.")
         )
     candles = []
     for item in reversed(values):
         try:
             dt = datetime.strptime(item["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-            candle = {
+            candles.append({
                 "time": int(dt.timestamp()),
                 "open": float(item["open"]),
                 "high": float(item["high"]),
                 "low": float(item["low"]),
                 "close": float(item["close"]),
                 "volume": float(item.get("volume") or 0),
-            }
+            })
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise MarketDataError("Twelve Data candle formati kutilganidek emas.") from exc
-        candles.append(candle)
-    return _validate_candles(candles, "1m", limit, "Twelve Data")
-
+    return _validate_candles(candles, timeframe, limit, "Twelve Data")
 
 def get_candles(timeframe: str = "5m", limit: int = 200) -> list[dict]:
-    """Use Twelve Data for 1m when configured; XAUS provides other timeframes."""
+    """Use XAUS first and automatically fall back to Twelve Data for candles."""
     if timeframe not in TIMEFRAMES:
         raise MarketDataError("Timeframe 1m, 5m, 15m, 30m, 1h yoki 4h bo'lishi mumkin.")
 
     if timeframe == "1m" and os.getenv("TWELVE_DATA_API_KEY", "").strip():
-        return _get_twelve_data_1m(limit)
+        return _get_twelve_data_candles(timeframe, limit)
 
     settings = TIMEFRAMES[timeframe]
-    interval_seconds = settings["seconds"]
-    data = _get_xaus_json(
-        "chart",
-        {"symbol": "xau", "range": settings["range"], "interval": settings["interval"]},
-    )
-    state = data.get("data_state") or {}
-    if state.get("status") != "fresh":
-        raise MarketDataError(
-            f"XAUS {timeframe} candle ma'lumoti fresh emas "
-            f"(status={state.get('status')})."
+    try:
+        data = _get_xaus_json(
+            "chart",
+            {"symbol": "xau", "range": settings["range"], "interval": settings["interval"]},
         )
+        state = data.get("data_state") or {}
+        if state.get("status") != "fresh":
+            raise MarketDataError(
+                f"XAUS {timeframe} candle ma'lumoti fresh emas "
+                f"(status={state.get('status')})."
+            )
 
-    points = data.get("points")
-    if not isinstance(points, list) or not points:
-        raise MarketDataError(f"XAUS {timeframe} candle ma'lumoti bo'sh.")
+        points = data.get("points")
+        if not isinstance(points, list) or not points:
+            raise MarketDataError(f"XAUS {timeframe} candle ma'lumoti bo'sh.")
 
-    candles = []
-    previous_time = None
-    for point in points:
+        candles = []
+        previous_time = None
+        for point in points:
+            try:
+                timestamp = int(point["t"])
+                candle = {
+                    "time": timestamp,
+                    "open": float(point["o"]),
+                    "high": float(point["h"]),
+                    "low": float(point["l"]),
+                    "close": float(point["c"]),
+                    "volume": float(point.get("v") or 0),
+                }
+            except (KeyError, TypeError, ValueError, OverflowError) as exc:
+                raise MarketDataError(f"XAUS {timeframe} candle OHLC maydonlari noto'g'ri.") from exc
+            if previous_time is not None and timestamp <= previous_time:
+                raise MarketDataError(f"XAUS {timeframe} candle vaqtlari tartiblanmagan yoki takrorlangan.")
+            previous_time = timestamp
+            candles.append(candle)
+
+        return _validate_candles(candles, timeframe, limit, "XAUS")
+    except MarketDataError as primary_error:
         try:
-            timestamp = int(point["t"])
-            candle = {
-                "time": timestamp,
-                "open": float(point["o"]),
-                "high": float(point["h"]),
-                "low": float(point["l"]),
-                "close": float(point["c"]),
-                "volume": float(point.get("v") or 0),
-            }
-        except (KeyError, TypeError, ValueError, OverflowError) as exc:
-            raise MarketDataError(f"XAUS {timeframe} candle OHLC maydonlari noto'g'ri.") from exc
-        if previous_time is not None and timestamp <= previous_time:
-            raise MarketDataError(f"XAUS {timeframe} candle vaqtlari tartiblanmagan yoki takrorlangan.")
-        previous_time = timestamp
-        # XAUS can append an irregular live quote; it is ignored by validation.
-        candles.append(candle)
-
-    return _validate_candles(candles, timeframe, limit, "XAUS")
+            return _get_twelve_data_candles(timeframe, limit)
+        except MarketDataError as fallback_error:
+            raise MarketDataError(
+                f"XAUS {timeframe} ishlamadi ({primary_error}); "
+                f"Twelve Data zaxira manbasi ham ishlamadi ({fallback_error})."
+            ) from fallback_error
