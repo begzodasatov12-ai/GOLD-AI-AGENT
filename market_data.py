@@ -57,9 +57,49 @@ def _get_xaus_json(path: str, params: dict | None = None) -> dict:
     return _request_json(f"{BASE_URL}/{path}", params)
 
 
+def _get_twelve_data_spot() -> dict:
+    """Fallback latest XAU/USD price; availability depends on Twelve Data plan."""
+    api_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
+    if not api_key:
+        raise MarketDataError("TWELVE_DATA_API_KEY sozlanmagan.")
+    data = _request_json(
+        "https://api.twelvedata.com/price",
+        {"symbol": "XAU/USD", "apikey": api_key},
+    )
+    try:
+        price = float(data.get("price"))
+    except (TypeError, ValueError):
+        raise MarketDataError(
+            str(data.get("message") or "Twelve Data XAU/USD spot narxini qaytarmadi.")
+        )
+    if not math.isfinite(price) or not 500 <= price <= 50000:
+        raise MarketDataError("Twelve Data spot narxi noto'g'ri yoki diapazondan tashqarida.")
+    retrieved_at = datetime.now(timezone.utc).isoformat()
+    return {
+        "symbol": "XAUUSD",
+        "price": price,
+        "currency": "USD",
+        "unit": "troy ounce",
+        "source": "Twelve Data (fallback)",
+        "price_as_of": retrieved_at,
+        "updated_at": retrieved_at,
+        "age_seconds": 0,
+        "status": "fallback",
+    }
+
+
 def get_spot() -> dict:
-    """Return a validated, recent indicative XAU/USD spot quote."""
-    data = _get_xaus_json("spot", {"compact": "1"})
+    """Return a validated XAU/USD spot quote, falling back if XAUS is unavailable."""
+    try:
+        data = _get_xaus_json("spot", {"compact": "1"})
+    except MarketDataError as primary_error:
+        try:
+            return _get_twelve_data_spot()
+        except MarketDataError as fallback_error:
+            raise MarketDataError(
+                f"XAUS ishlamadi ({primary_error}); Twelve Data zaxira manbasi ham ishlamadi ({fallback_error})."
+            ) from fallback_error
+
     price = data.get("spot_usd_oz")
     state = data.get("data_state") or {}
     age = state.get("age_seconds")
