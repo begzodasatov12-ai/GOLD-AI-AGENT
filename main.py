@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from telegram import Update, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
+from telegram import Update, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo, MenuButtonWebApp
 from aiohttp import web
 from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
 
@@ -33,7 +33,6 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
         [KeyboardButton("📡 Bozor tahlili")],
         [KeyboardButton("📚 Strategiyalar")],
-        *([[KeyboardButton("📱 GOLD AI Terminal", web_app=WebAppInfo(url=WEBAPP_URL))]] if WEBAPP_URL else []),
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -750,6 +749,11 @@ async def start_web_server(app: Application) -> None:
 
 async def post_init(app: Application) -> None:
     await start_web_server(app)
+    if WEBAPP_URL:
+        await app.bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(text="Open", web_app=WebAppInfo(url=WEBAPP_URL))
+        )
+        logger.info("Telegram Mini App menu button configured")
     app.create_task(auto_signal_loop(app), name='gold-auto-signal-loop')
 
 
