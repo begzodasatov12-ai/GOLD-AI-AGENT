@@ -33,7 +33,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
         [KeyboardButton("📡 Bozor tahlili")],
         [KeyboardButton("📚 Strategiyalar")],
-        ([KeyboardButton("📱 GOLD AI Terminal", web_app=WebAppInfo(url=WEBAPP_URL))] if WEBAPP_URL else []),
+        *([[KeyboardButton("📱 GOLD AI Terminal", web_app=WebAppInfo(url=WEBAPP_URL))]] if WEBAPP_URL else []),
     ],
     resize_keyboard=True,
     is_persistent=True,
