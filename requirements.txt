@@ -1,3 +1,4 @@
 python-telegram-bot>=21,<23
 python-dotenv>=1,<2
 matplotlib>=3.8,<4
+aiohttp>=3.9,<4
