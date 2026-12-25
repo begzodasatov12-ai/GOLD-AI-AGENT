@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090b10"><title>GOLD AI Terminal</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#090b10;--panel:#131720;--line:#252c38;--gold:#e7bd58;--muted:#929bad;--green:#36c98b;--red:#ff6572}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#27200f 0,transparent 42%),var(--bg);color:#f4f5f7;font:15px system-ui,-apple-system,Segoe UI,sans-serif;padding:env(safe-area-inset-top) 15px calc(86px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;padding:15px 2px 18px}.brand{font-weight:800;letter-spacing:1.5px}.brand span{color:var(--gold)}.live{font-size:11px;color:var(--green);border:1px solid #24543f;border-radius:20px;padding:6px 9px}
+h1{font-size:21px;margin:4px 0 5px}.sub{color:var(--muted);font-size:12px}.price-card,.card{background:linear-gradient(145deg,#171c26,#10141c);border:1px solid var(--line);border-radius:17px;padding:17px;margin-top:14px}
+.price-label{color:var(--muted);font-size:12px}.price{font-size:34px;font-weight:800;letter-spacing:-1px;margin:7px 0}.meta{font-size:11px;color:var(--muted)}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.section-title{font-size:14px;font-weight:700;margin:0 0 12px}.pills{display:flex;gap:7px}.pill{background:#202735;border:1px solid #30394a;color:#c5cad4;border-radius:10px;padding:8px 12px;font-size:12px}.pill.active{background:#3a301b;border-color:#8c6e2b;color:var(--gold)}
+canvas{width:100%;height:180px;display:block}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.stat{background:#0c1017;border:1px solid var(--line);padding:11px;border-radius:12px}.stat b{display:block;font-size:15px}.stat small{color:var(--muted);font-size:10px}
+.signal{padding:13px;border-radius:13px;background:#0d121a;border:1px solid var(--line);margin-top:9px}.tag{font-size:10px;color:var(--gold);letter-spacing:.7px}.muted{color:var(--muted)}.note{font-size:11px;line-height:1.5;color:var(--muted);margin-top:14px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#0c1017f2;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding:9px 5px calc(9px + env(safe-area-inset-bottom));backdrop-filter:blur(16px)}
+nav button{background:none;border:0;color:#8993a3;font-size:10px;padding:5px 1px}nav button span{display:block;font-size:19px;margin-bottom:3px}nav button.active{color:var(--gold)}
+.page{display:none}.page.active{display:block}.error{color:#ff9b9b;font-size:11px;margin-top:8px}.refresh{background:#252b36;border:0;color:#e9d39b;padding:9px 12px;border-radius:10px}
+</style></head>
+<body>
+<header><div class="brand">✦ GOLD <span>AI</span> TERMINAL</div><div class="live" id="liveState">● ULANMOQDA</div></header>
+<main>
+<section id="market" class="page active">
+<h1>XAUUSD bozor paneli</h1><div class="sub">Gold spot • AI market monitor</div>
+<div class="price-card"><div class="row"><div class="price-label">Joriy indikativ narx (USD/oz)</div><button class="refresh" id="refresh">Yangilash ↻</button></div><div class="price" id="price">—</div><div class="meta" id="source">Ma'lumot kutilmoqda</div><div class="stats"><div class="stat"><b id="status">—</b><small>DATA HOLATI</small></div><div class="stat"><b id="age">—</b><small>YANGILIK YOSHI</small></div><div class="stat"><b>XAU/USD</b><small>INSTRUMENT</small></div></div><div class="error" id="errors"></div></div>
+<div class="card"><div class="row"><div class="section-title">Narx grafigi</div><div class="pills"><button class="pill active" data-tf="1m">1M</button><button class="pill" data-tf="5m">5M</button><button class="pill" data-tf="15m">15M</button></div></div><canvas id="chart" width="700" height="260"></canvas><div class="meta">Oxirgi yuklangan yopilgan shamlar asosida.</div></div>
+<div class="note">Bu indikativ ma'lumot, broker kotirovkasi yoki order-book emas. Ma'lumot kechikishi mumkin.</div>
+</section>
+<section id="signals" class="page"><h1>Signallar</h1><div class="sub">Bot tasdiqlagan tahliliy signallar</div><div class="signal"><div class="tag">SIGNAL FEED</div><b>Telegram signal xabarlari</b><p class="muted">Yangi BUY/SELL signallari bot chatiga yuboriladi. Bu panel hozircha bozor holatini ko‘rsatadi.</p></div><div class="note">Signal kelishi kafolatlanmaydi. Kirishdan oldin Entry, SL va TP darajalarini tekshiring.</div></section>
+<section id="strategies" class="page"><h1>Strategiyalar</h1><div class="sub">Har biri alohida tahlil moduli</div><div class="signal"><b>🕒 M30</b><p class="muted">Toshkent 19:30 zona breakout.</p></div><div class="signal"><b>🕐 H1</b><p class="muted">Toshkent 05:00 sham tanasi breakout.</p></div><div class="signal"><b>🧠 Masterkey</b><p class="muted">HTF bias, liquidity, OB, FU va imbalance.</p></div><div class="signal"><b>⚙️ SMC / ICT</b><p class="muted">Order Block, engulfing va liquidity setup.</p></div></section>
+<section id="profile" class="page"><h1>Kabinet</h1><div class="sub">Telegram hisobingiz</div><div class="card"><div class="section-title">GOLD AI foydalanuvchisi</div><div id="tgUser" class="muted">Telegram profil ma'lumoti</div><div class="note">Paper trading virtual hisob. Real broker buyurtmalari o‘chiq.</div></div><div class="signal"><b>Ma'lumot xavfsizligi</b><p class="muted">Bu Mini App parol yoki API kalit so‘ramaydi. Telegram profilingizdan tashqari shaxsiy ma'lumot ko‘rsatilmaydi.</p></div></section>
+</main>
+<nav><button class="active" data-page="market"><span>◈</span>Bozor</button><button data-page="signals"><span>⌁</span>Signallar</button><button data-page="strategies"><span>◎</span>Strategiya</button><button data-page="profile"><span>♙</span>Kabinet</button><button id="closeApp"><span>×</span>Yopish</button></nav>
+<script>
+const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand();tg.setHeaderColor('#090b10');tg.setBackgroundColor('#090b10');}
+const $=id=>document.getElementById(id);let data=null,currentTf='1m';
+document.querySelectorAll('nav [data-page]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));$(b.dataset.page).classList.add('active');}));
+$('closeApp').onclick=()=>tg?.close();$('refresh').onclick=load;
+document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tf]').forEach(x=>x.classList.remove('active'));b.classList.add('active');currentTf=b.dataset.tf;draw();});
+function draw(){const c=$('chart'),ctx=c.getContext('2d'),arr=data?.timeframes?.[currentTf]||[];ctx.clearRect(0,0,c.width,c.height);if(!arr.length){ctx.fillStyle='#929bad';ctx.font='16px sans-serif';ctx.fillText('Grafik ma’lumoti hozircha mavjud emas',20,125);return;}const vals=arr.map(x=>x.close),min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;ctx.strokeStyle='#30394a';ctx.lineWidth=1;for(let i=0;i<4;i++){let y=20+i*70;ctx.beginPath();ctx.moveTo(12,y);ctx.lineTo(688,y);ctx.stroke();}ctx.beginPath();vals.forEach((v,i)=>{const x=15+i*(670/Math.max(1,vals.length-1)),y=230-(v-min)/range*200;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle='#e7bd58';ctx.lineWidth=3;ctx.stroke();ctx.fillStyle='#929bad';ctx.font='12px sans-serif';ctx.fillText(max.toFixed(2),14,15);ctx.fillText(min.toFixed(2),14,252);}
+async function load(){ $('liveState').textContent='● YUKLANMOQDA';try{const res=await fetch('/api/market',{cache:'no-store'});if(!res.ok)throw new Error('HTTP '+res.status);data=await res.json();$('price').textContent=data.price==null?'—':'$'+Number(data.price).toFixed(2);$('source').textContent=(data.source||'Narx manbasi topilmadi')+' • '+new Date(data.updated_at).toLocaleTimeString();$('status').textContent=(data.status||'unknown').toUpperCase();$('age').textContent=data.age_seconds==null?'—':Math.floor(data.age_seconds)+'s';$('errors').textContent=(data.errors||[]).join(' | ');$('liveState').textContent=data.price==null?'● DATA XATO':'● LIVE';draw();}catch(e){$('liveState').textContent='● ULANISH XATOSI';$('errors').textContent='Serverga ulanib bo‘lmadi: '+e.message;}}
+const u=tg?.initDataUnsafe?.user;if(u)$('tgUser').textContent=[u.first_name,u.last_name,u.username?'@'+u.username:''].filter(Boolean).join(' • ');else $('tgUser').textContent='Telegram ichida ochilganda profil ko‘rinadi.';
+load();setInterval(load,30000);
+</script></body></html>
