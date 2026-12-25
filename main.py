@@ -5,7 +5,8 @@ import sqlite3
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
-from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
+from telegram import Update, ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
+from aiohttp import web
 from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
 
 from market_data import MarketDataError, get_candles, get_spot
@@ -22,6 +23,8 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logger = logging.getLogger("gold-ai-agent")
 
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+
 MAIN_KEYBOARD = ReplyKeyboardMarkup(
     [
         [KeyboardButton("📊 Holat"), KeyboardButton("💰 Narx")],
@@ -30,6 +33,7 @@ MAIN_KEYBOARD = ReplyKeyboardMarkup(
         [KeyboardButton("🧠 AI tekshiruv"), KeyboardButton("💬 Trade AI bilan suhbat")],
         [KeyboardButton("📡 Bozor tahlili")],
         [KeyboardButton("📚 Strategiyalar")],
+        ([KeyboardButton("📱 GOLD AI Terminal", web_app=WebAppInfo(url=WEBAPP_URL))] if WEBAPP_URL else []),
     ],
     resize_keyboard=True,
     is_persistent=True,
@@ -689,7 +693,63 @@ async def auto_signal_loop(app: Application) -> None:
         await asyncio.sleep(60)
 
 
+
+async def webapp_index(request: web.Request) -> web.StreamResponse:
+    return web.FileResponse(os.path.join(os.path.dirname(__file__), "webapp", "index.html"))
+
+
+async def webapp_market(request: web.Request) -> web.Response:
+    """Read-only market snapshot for the Telegram Mini App."""
+    tasks = [
+        asyncio.to_thread(get_spot),
+        asyncio.to_thread(get_candles, "1m", 60),
+        asyncio.to_thread(get_candles, "5m", 60),
+        asyncio.to_thread(get_candles, "15m", 60),
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    quote, *series = results
+    payload = {
+        "symbol": "XAUUSD", "updated_at": datetime.now(timezone.utc).isoformat(),
+        "price": None, "source": None, "status": "unavailable",
+        "timeframes": {}, "errors": [],
+    }
+    if isinstance(quote, Exception):
+        payload["errors"].append(f"Spot: {quote}")
+    else:
+        payload.update({
+            "price": quote.get("price"), "source": quote.get("source"),
+            "status": quote.get("status"), "price_as_of": quote.get("price_as_of"),
+            "age_seconds": quote.get("age_seconds"),
+        })
+    for tf, result in zip(("1m", "5m", "15m"), series):
+        if isinstance(result, Exception):
+            payload["errors"].append(f"{tf.upper()}: {result}")
+            payload["timeframes"][tf] = []
+        else:
+            payload["timeframes"][tf] = [
+                {"time": int(c["time"]), "open": c["open"], "high": c["high"],
+                 "low": c["low"], "close": c["close"]}
+                for c in result[-60:]
+            ]
+    return web.json_response(payload)
+
+
+async def start_web_server(app: Application) -> None:
+    web_app = web.Application()
+    web_app.router.add_get("/", webapp_index)
+    web_app.router.add_get("/api/market", webapp_market)
+    web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
+    runner = web.AppRunner(web_app)
+    await runner.setup()
+    port = int(os.getenv("PORT", "8080"))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    app.bot_data["webapp_runner"] = runner
+    logger.info("GOLD AI Mini App listening on port %s", port)
+
+
 async def post_init(app: Application) -> None:
+    await start_web_server(app)
     app.create_task(auto_signal_loop(app), name='gold-auto-signal-loop')
 
 
