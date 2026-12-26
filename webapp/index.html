@@ -73,7 +73,7 @@ $('buy').onclick=()=>openPos('BUY');$('sell').onclick=()=>openPos('SELL');functi
 const indicators={ema20:true,ema50:true,levels:false};
 function ema(values,period){if(values.length<period)return[];let a=2/(period+1),v=values[0];return values.map((x,i)=>{v=i===0?x:a*x+(1-a)*v;return v})}
 function renderChart(canvasId){
- const c=$(canvasId),ctx=c.getContext('2d'),arr=market?.timeframes?.[tf]||[];
+ const c=$(canvasId);if(!c||!c.getContext)return;const ctx=c.getContext('2d'),arr=market?.timeframes?.[tf]||[];
  ctx.clearRect(0,0,c.width,c.height);ctx.fillStyle='#10243d';ctx.fillRect(0,0,c.width,c.height);
  if(!arr.length){ctx.fillStyle='#9db1c8';ctx.font='16px sans-serif';ctx.fillText('Sham ma’lumoti mavjud emas',20,160);return}
  const hi=Math.max(...arr.map(x=>x.high)),lo=Math.min(...arr.map(x=>x.low)),span=hi-lo||1,pad=24,top=18,bottom=c.height-25;
@@ -177,9 +177,9 @@ renderDemo();load();setInterval(load,60000);
  window.goldAiDrawHorizontal=false;
  const draw=document.createElement('button');draw.className='toggle';draw.dataset.draw='hline';draw.textContent='＋ HORIZONTAL LINE';
  draw.onclick=()=>{window.goldAiDrawHorizontal=!window.goldAiDrawHorizontal;draw.classList.toggle('active',window.goldAiDrawHorizontal)};
- document.querySelectorAll('.charttools').forEach(el=>{if(el.closest('#chart')||el.closest('#chart2'))el.appendChild(draw.cloneNode(true))});
+ ['chart','chart2'].forEach(id=>{const el=document.getElementById(id)?.parentElement.querySelector('.charttools');if(el)el.appendChild(draw.cloneNode(true))});
  document.querySelectorAll('[data-draw="hline"]').forEach(b=>b.onclick=()=>{window.goldAiDrawHorizontal=true;document.querySelectorAll('[data-draw="hline"]').forEach(x=>x.classList.add('active'))});
- window.addEventListener('resize',()=>Object.keys(instances).forEach(id=>{const el=document.getElementById(id);instances[id].chart.applyOptions({width:el.clientWidth})}));
+ window.addEventListener('resize',()=>Object.keys(instances).forEach(id=>{const el=document.getElementById(id);instances[id].chart.applyOptions({width:el.clientWidth})}));\n if(market){window.renderChart('chart');window.renderChart('chart2')}
 })();
 </script>
 </body></html>
