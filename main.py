@@ -942,6 +942,56 @@ async def webapp_strategies(request: web.Request) -> web.Response:
 
 
 
+
+async def webapp_strategy_analyze(request: web.Request) -> web.Response:
+    """Analyze live XAUUSD strictly against one of the authenticated user's saved strategies."""
+    try:
+        user_id = await _webapp_telegram_user_id(request)
+        payload = await request.json()
+        strategy_id = str(payload.get("strategy_id", "")).strip()
+        with sqlite3.connect(_users_db()) as db:
+            row = db.execute(
+                "SELECT spec_json FROM webapp_strategies WHERE strategy_id=? AND user_id=?",
+                (strategy_id, user_id),
+            ).fetchone()
+        if not row:
+            raise web.HTTPNotFound(text="Strategiya topilmadi.")
+        spec = json.loads(row[0])
+        quote, m15, m5, m1 = await asyncio.gather(
+            asyncio.to_thread(get_spot),
+            asyncio.to_thread(get_candles, "15m", 100),
+            asyncio.to_thread(get_candles, "5m", 120),
+            asyncio.to_thread(get_candles, "1m", 120),
+        )
+        market_context = {
+            "symbol": "XAUUSD",
+            "spot_price_usd_per_oz": round(float(quote["price"]), 2),
+            "spot_source": quote.get("source", "unknown"),
+            "spot_as_of": quote.get("price_as_of"),
+            "strategy": spec,
+            "candles": {"M15": m15[-50:], "M5": m5[-60:], "M1": m1[-60:]},
+        }
+        prompt = (
+            "Ushbu foydalanuvchi strategiyasi bo'yicha XAUUSD bozorini hozir tahlil qil. "
+            "Strategiya qoidalarini chetlab o'tma va boshqa strategiyalar bilan aralashtirma. "
+            "Berilgan OHLC shamlar asosida BUY, SELL yoki NO TRADE xulosasini ber. "
+            "Agar qoidalar bo'yicha signal tasdiqlanmasa NO TRADE de; narxlarni uydirma qilma. "
+            "Aniq signal bo'lsa entry, invalidation/SL va ehtiyotkor TP ssenariysini ko'rsat. "
+            "Ma'lumot yetishmasa sababini ayt. Bu tahlil, broker orderi emas. O'zbekcha javob ber."
+        )
+        answer = await asyncio.to_thread(chat_with_gemini, [], prompt, market_context)
+        return web.json_response({"analysis": answer, "strategy": spec["name"],
+                                  "updated_at": datetime.now(timezone.utc).isoformat()})
+    except web.HTTPException as exc:
+        return web.json_response({"error": exc.text}, status=exc.status)
+    except GeminiError as exc:
+        return web.json_response({"error": str(exc)}, status=503)
+    except Exception as exc:
+        logger.exception("Mini App strategy-specific analysis failed")
+        return web.json_response({"error": str(exc)}, status=502)
+
+
+
 async def webapp_ai_chat(request: web.Request) -> web.Response:
     """Dedicated conversational Trade AI endpoint with current XAUUSD context."""
     try:
@@ -1011,6 +1061,7 @@ async def start_web_server(app: Application) -> None:
     web_app.router.add_post("/api/ai-chat", webapp_ai_chat)
     web_app.router.add_get("/api/strategies", webapp_strategies)
     web_app.router.add_post("/api/strategies/compile", webapp_strategies)
+    web_app.router.add_post("/api/strategies/analyze", webapp_strategy_analyze)
     web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
     runner = web.AppRunner(web_app)
     await runner.setup()
