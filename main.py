@@ -699,9 +699,10 @@ async def webapp_index(request: web.Request) -> web.StreamResponse:
 
 async def webapp_market(request: web.Request) -> web.Response:
     """Read-only XAUUSD snapshot for the GOLD AI Mini App."""
+    # 300 completed bars support longer lookbacks such as SMA200 and volatility tools.
     timeframes = ("1m", "5m", "15m", "30m", "1h", "4h")
     tasks = [asyncio.to_thread(get_spot)] + [
-        asyncio.to_thread(get_candles, tf, 120) for tf in timeframes
+        asyncio.to_thread(get_candles, tf, 300) for tf in timeframes
     ]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     quote, *series = results
@@ -726,7 +727,7 @@ async def webapp_market(request: web.Request) -> web.Response:
             payload["timeframes"][tf] = [
                 {"time": int(c["time"]), "open": float(c["open"]), "high": float(c["high"]),
                  "low": float(c["low"]), "close": float(c["close"])}
-                for c in result[-120:]
+                for c in result[-300:]
             ]
     response = web.json_response(payload)
     response.headers["Cache-Control"] = "no-store"
