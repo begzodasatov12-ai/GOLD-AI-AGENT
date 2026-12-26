@@ -726,7 +726,7 @@ async def webapp_market(request: web.Request) -> web.Response:
         else:
             payload["timeframes"][tf] = [
                 {"time": int(c["time"]), "open": float(c["open"]), "high": float(c["high"]),
-                 "low": float(c["low"]), "close": float(c["close"])}
+                 "low": float(c["low"]), "close": float(c["close"]), "volume": float(c.get("volume", 0) or 0)}
                 for c in result[-300:]
             ]
     response = web.json_response(payload)
@@ -763,6 +763,31 @@ async def webapp_strategy(request: web.Request) -> web.Response:
         return web.json_response({"error": str(exc), "strategy": name}, status=502)
 
 
+async def webapp_backtest(request: web.Request) -> web.Response:
+    """Run the same conservative historical simulation exposed by the Telegram bot."""
+    try:
+        balance = float(request.query.get("balance", "1000"))
+        risk_pct = float(request.query.get("risk", "0.5"))
+        if not 100 <= balance <= 1_000_000:
+            raise ValueError("Balans 100–1 000 000 oralig‘ida bo‘lishi kerak.")
+        if not 0.1 <= risk_pct <= 5:
+            raise ValueError("Risk 0.1–5% oralig‘ida bo‘lishi kerak.")
+        feeds = await _load_feeds()
+        result = await asyncio.to_thread(
+            run_backtest, feeds["15m"], feeds["5m"], feeds["1m"], balance, risk_pct
+        )
+        return web.json_response({
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "candles": {"m1": len(feeds["1m"]), "m5": len(feeds["5m"]), "m15": len(feeds["15m"])},
+            "result": result,
+        }, dumps=lambda obj: __import__("json").dumps(obj, default=str))
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception as exc:
+        logger.exception("Mini App historical backtest failed")
+        return web.json_response({"error": str(exc)}, status=502)
+
+
 async def webapp_ai_analysis(request: web.Request) -> web.Response:
     """Generate a live Trade AI analysis from the same market data used by the bot."""
     try:
@@ -784,6 +809,7 @@ async def start_web_server(app: Application) -> None:
     web_app.router.add_get("/", webapp_index)
     web_app.router.add_get("/api/market", webapp_market)
     web_app.router.add_get("/api/strategy", webapp_strategy)
+    web_app.router.add_get("/api/backtest", webapp_backtest)
     web_app.router.add_get("/api/ai-analysis", webapp_ai_analysis)
     web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
     runner = web.AppRunner(web_app)
