@@ -9,7 +9,7 @@
 header{display:flex;justify-content:space-between;align-items:center;padding:13px 2px 16px}.brand{font-size:16px;font-weight:900;letter-spacing:1px}.brand em{font-style:normal;color:var(--gold)}.live{font-size:10px;color:var(--green);border:1px solid #276b58;background:#0c2b2c;border-radius:30px;padding:6px 9px}
 .page{display:none}.page.active{display:block}h1{font-size:21px;margin:4px 0}.sub{color:var(--muted);font-size:11px}.card{background:linear-gradient(145deg,#132d4a,#0d2037);border:1px solid var(--line);border-radius:17px;padding:14px;margin-top:12px;box-shadow:0 8px 24px #020a1450}.row{display:flex;align-items:center;justify-content:space-between;gap:8px}.title{font-size:13px;font-weight:800}.muted{color:var(--muted)}.tiny{font-size:10px;color:var(--muted)}.price{font-size:32px;font-weight:900;letter-spacing:-1px;margin:6px 0}.gold{color:var(--gold)}.green{color:var(--green)}.red{color:var(--red)}button{font:inherit;cursor:pointer}.btn{border:1px solid #315779;background:#173654;color:var(--white);padding:9px 12px;border-radius:11px;font-size:11px;font-weight:700}.btn.primary{background:linear-gradient(120deg,#1677cf,#39a7e8);border:0}.btn.goldbtn{background:#4b3b19;color:#ffdb82;border-color:#80652b}.tabs{display:flex;gap:6px}.tab{padding:7px 10px;border-radius:9px;background:#0b1d31;border:1px solid var(--line);color:var(--muted);font-size:10px}.tab.active{background:#17436a;color:#fff;border-color:var(--blue)}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}.metric{padding:9px;border:1px solid var(--line);border-radius:11px;background:#091a2d}.metric b{display:block;font-size:14px}.metric small{font-size:9px;color:var(--muted)}
-canvas{width:100%;height:250px;display:block;touch-action:pan-y}.charttools{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}.charttools button{padding:7px 9px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tile{background:#0a1c30;border:1px solid var(--line);border-radius:13px;padding:12px}.tile b{display:block;font-size:15px}.tile small{font-size:10px;color:var(--muted)}
+.chartbox{width:100%;height:300px;min-height:260px;overflow:hidden}.chartbox.tall{height:390px}.chartbox canvas{display:block}.charttools{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0}.charttools button{padding:7px 9px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tile{background:#0a1c30;border:1px solid var(--line);border-radius:13px;padding:12px}.tile b{display:block;font-size:15px}.tile small{font-size:10px;color:var(--muted)}
 .listrow{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #23415c}.listrow:last-child{border-bottom:0}.badge{font-size:9px;border-radius:20px;padding:4px 7px;background:#193d5b;color:#9fd5ff}.signal{padding:12px;border-radius:12px;background:#0a1d31;border:1px solid var(--line);margin-top:8px}.signal strong{font-size:12px}.notice{font-size:10px;line-height:1.5;color:var(--muted);margin:12px 2px}
 input,select{background:#081a2c;border:1px solid #31506e;border-radius:9px;color:white;padding:10px;width:100%;font:inherit}.field{display:grid;gap:5px;margin:8px 0}.field label{font-size:10px;color:var(--muted)}
 nav{position:fixed;z-index:5;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,1fr);background:#071426f2;border-top:1px solid #25445f;padding:8px 4px calc(8px + env(safe-area-inset-bottom));backdrop-filter:blur(18px)}nav button{background:none;border:0;color:#91a7bf;font-size:9px;padding:4px 1px}nav button span{display:block;font-size:19px;margin-bottom:2px}nav button.active{color:var(--gold)}.empty{text-align:center;padding:20px;color:var(--muted);font-size:11px}
@@ -24,12 +24,12 @@ nav{position:fixed;z-index:5;bottom:0;left:0;right:0;display:grid;grid-template-
 <div class="row"><div><h1>Bozor</h1><div class="sub">XAUUSD • Gold spot market monitor</div></div><button class="btn" id="refresh">Yangilash ↻</button></div>
 <div class="card"><div class="row"><span class="tiny">XAUUSD / USD per oz</span><span class="badge" id="marketStatus">DATA —</span></div><div class="price" id="price">—</div><div class="row"><span class="tiny" id="source">Narx ma'lumoti kutilmoqda</span><span class="tiny" id="age">—</span></div>
 <div class="metrics"><div class="metric"><b id="dayHigh">—</b><small>YUKORI (YUKLANGAN)</small></div><div class="metric"><b id="dayLow">—</b><small>PAST (YUKLANGAN)</small></div><div class="metric"><b>XAU/USD</b><small>INSTRUMENT</small></div></div><div id="errors" class="tiny red" style="margin-top:9px"></div></div>
-<div class="card"><div class="row"><div class="title">Narx grafigi</div><div class="tabs"><button class="tab active" data-tf="1m">1M</button><button class="tab" data-tf="5m">5M</button><button class="tab" data-tf="15m">15M</button><button class="tab" data-tf="30m">30M</button><button class="tab" data-tf="1h">1H</button><button class="tab" data-tf="4h">4H</button></div></div><div class="charttools"><span class="badge">CANDLESTICK</span><span class="badge">LIVE DATA</span></div><div class="toolbar"><button class="toggle active" data-ind="ema20">EMA 20</button><button class="toggle active" data-ind="ema50">EMA 50</button><button class="toggle" data-ind="levels">S/R LEVELS</button></div><canvas id="chart" width="720" height="330"></canvas><div class="row tiny"><span id="lastCandle">Yopilgan shamlar</span><span>Manba: spot + OHLC</span></div></div>
+<div class="card"><div class="row"><div class="title">Narx grafigi</div><div class="tabs"><button class="tab active" data-tf="1m">1M</button><button class="tab" data-tf="5m">5M</button><button class="tab" data-tf="15m">15M</button><button class="tab" data-tf="30m">30M</button><button class="tab" data-tf="1h">1H</button><button class="tab" data-tf="4h">4H</button></div></div><div class="charttools"><span class="badge">CANDLESTICK</span><span class="badge">LIVE DATA</span></div><div class="toolbar"><button class="toggle active" data-ind="ema20">EMA 20</button><button class="toggle active" data-ind="ema50">EMA 50</button><button class="toggle" data-ind="levels">S/R LEVELS</button></div><div id="chart" class="chartbox"></div><div class="row tiny"><span id="lastCandle">Yopilgan shamlar</span><span>Manba: spot + OHLC</span></div></div>
 <div class="grid2"><div class="tile"><small>Demo balans</small><b id="miniBalance">$10,000.00</b></div><div class="tile"><small>Ochiq demo pozitsiyalar</small><b id="miniPositions">0</b></div></div>
 <div class="notice">Narx indikativ spot ma'lumotidir. Broker order-book yoki ijro narxi emas; API kechikishi mumkin.</div>
 </section>
 <section id="chartpage" class="page"><h1>Professional grafik</h1><div class="sub">XAUUSD • shamlar va timeframe</div>
-<div class="card"><div class="row"><b class="title">XAUUSD</b><div class="tabs"><button class="tab active" data-tf="1m">1M</button><button class="tab" data-tf="5m">5M</button><button class="tab" data-tf="15m">15M</button><button class="tab" data-tf="30m">30M</button><button class="tab" data-tf="1h">1H</button><button class="tab" data-tf="4h">4H</button></div></div><div class="charttools"><span class="badge">OHLC CANDLES</span><span class="badge">AUTO REFRESH 60s</span></div><div class="toolbar"><button class="toggle active" data-ind="ema20">EMA 20</button><button class="toggle active" data-ind="ema50">EMA 50</button><button class="toggle" data-ind="levels">S/R LEVELS</button></div><canvas id="chart2" width="720" height="390"></canvas><div class="tiny" id="ohlc">Sham ustiga bosing yoki timeframe tanlang.</div></div>
+<div class="card"><div class="row"><b class="title">XAUUSD</b><div class="tabs"><button class="tab active" data-tf="1m">1M</button><button class="tab" data-tf="5m">5M</button><button class="tab" data-tf="15m">15M</button><button class="tab" data-tf="30m">30M</button><button class="tab" data-tf="1h">1H</button><button class="tab" data-tf="4h">4H</button></div></div><div class="charttools"><span class="badge">OHLC CANDLES</span><span class="badge">AUTO REFRESH 60s</span></div><div class="toolbar"><button class="toggle active" data-ind="ema20">EMA 20</button><button class="toggle active" data-ind="ema50">EMA 50</button><button class="toggle" data-ind="levels">S/R LEVELS</button></div><div id="chart2" class="chartbox tall"></div><div class="tiny" id="ohlc">Sham ustiga bosing yoki timeframe tanlang.</div></div>
 <div class="card"><div class="title">Grafik vositalari</div><div class="grid2" style="margin-top:10px"><div class="tile"><small>EMA / Trend</small><b>Keyingi modul</b></div><div class="tile"><small>Support / Resistance</small><b>Keyingi modul</b></div></div></div></section>
 <section id="trade" class="page"><h1>Demo savdo</h1><div class="sub">Faqat virtual balans • real brokerga ulanmagan</div>
 <div class="card"><div class="tiny">DEMO ACCOUNT</div><div class="price gold" id="balance">$10,000.00</div><div class="metrics"><div class="metric"><b id="equity">$10,000</b><small>EQUITY</small></div><div class="metric"><b id="usedMargin">$0</b><small>USED MARGIN</small></div><div class="metric"><b id="openCount">0</b><small>OPEN TRADES</small></div></div></div>
@@ -103,4 +103,83 @@ $('runAI').onclick=async()=>{$('aiStatus').textContent='⏳ Trade AI bozorni tah
 async function load(){ $('live').textContent='● UPDATING';try{const r=await fetch('/api/market',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);market=await r.json();$('price').textContent=market.price==null?'—':money(market.price);$('source').textContent=(market.source||'Source unavailable')+' • '+new Date(market.updated_at).toLocaleTimeString();$('age').textContent=market.age_seconds==null?'—':Math.floor(market.age_seconds)+'s';$('marketStatus').textContent=(market.status||'unknown').toUpperCase();$('live').textContent=market.price==null?'● DATA ERROR':'● LIVE';$('errors').textContent=(market.errors||[]).join(' | ');let arr=market.timeframes?.[tf]||[];if(arr.length){$('dayHigh').textContent=Math.max(...arr.map(x=>x.high)).toFixed(2);$('dayLow').textContent=Math.min(...arr.map(x=>x.low)).toFixed(2)}renderChart('chart');renderChart('chart2');checkStops();renderDemo()}catch(e){$('live').textContent='● CONNECTION ERROR';$('errors').textContent='Serverga ulanib bo‘lmadi: '+e.message}}
 const u=tg?.initDataUnsafe?.user;$('tgUser').innerHTML='<span>Telegram foydalanuvchi</span><b>'+(u?[u.first_name,u.last_name,u.username?'@'+u.username:''].filter(Boolean).join(' '):'Telegram ichida oching')+'</b>';
 renderDemo();load();setInterval(load,60000);
-</script></body></html>
+</script>
+<script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+/* GOLD AI chart engine: candlesticks, crosshair, zoom, EMA overlays and support/resistance. */
+(()=>{
+ if(!window.LightweightCharts)return;
+ const instances={};
+ function makeChart(id){
+  const el=document.getElementById(id); if(!el)return null;
+  const chart=LightweightCharts.createChart(el,{
+   width:el.clientWidth||700,height:el.clientHeight||300,
+   layout:{background:{type:'solid',color:'#10243d'},textColor:'#9db1c8',fontFamily:'system-ui'},
+   grid:{vertLines:{color:'#1d3852'},horzLines:{color:'#1d3852'}},
+   rightPriceScale:{borderColor:'#31506e',scaleMargins:{top:.12,bottom:.12}},
+   timeScale:{borderColor:'#31506e',timeVisible:true,secondsVisible:false},
+   crosshair:{mode:LightweightCharts.CrosshairMode.Normal,
+    vertLine:{color:'#7d9bb8',labelBackgroundColor:'#315779'},
+    horzLine:{color:'#7d9bb8',labelBackgroundColor:'#315779'}},
+   handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
+   handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true}
+  });
+  const candles=chart.addSeries(LightweightCharts.CandlestickSeries,{
+   upColor:'#31d69a',downColor:'#ff667c',borderUpColor:'#31d69a',
+   borderDownColor:'#ff667c',wickUpColor:'#31d69a',wickDownColor:'#ff667c'
+  });
+  const ema20=chart.addSeries(LightweightCharts.LineSeries,{color:'#f2c45d',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+  const ema50=chart.addSeries(LightweightCharts.LineSeries,{color:'#56d7e8',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+  const state={chart,candles,ema20,ema50,levels:[],last:[]};
+  chart.subscribeCrosshairMove(param=>{
+   const d=param?.seriesData?.get(candles);
+   const label=document.getElementById('ohlc');
+   if(d&&label)label.textContent='O '+d.open.toFixed(2)+'  H '+d.high.toFixed(2)+'  L '+d.low.toFixed(2)+'  C '+d.close.toFixed(2);
+  });
+  chart.subscribeClick(param=>{
+   if(!window.goldAiDrawHorizontal||!param?.point)return;
+   const price=candles.coordinateToPrice(param.point.y);
+   if(price==null)return;
+   const line=candles.createPriceLine({price, color:'#f2c45d',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed,axisLabelVisible:true,title:'GOLD AI'});
+   state.levels.push(line);window.goldAiDrawHorizontal=false;
+   document.querySelectorAll('[data-draw="hline"]').forEach(b=>b.classList.remove('active'));
+  });
+  if(window.ResizeObserver)new ResizeObserver(entries=>{for(const e of entries)chart.applyOptions({width:Math.max(280,Math.floor(e.contentRect.width)),height:Math.max(240,Math.floor(e.contentRect.height))})}).observe(el);
+  instances[id]=state;return state;
+ }
+ makeChart('chart');makeChart('chart2');
+ function calcEma(data,period){
+  if(data.length<period)return[];
+  const k=2/(period+1);let v=data[0].close;
+  return data.map((d,i)=>{v=i===0?d.close:d.close*k+v*(1-k);return {time:d.time,value:v}});
+ }
+ window.renderChart=function(id){
+  const s=instances[id];if(!s)return;
+  const rows=market?.timeframes?.[tf]||[];
+  if(!rows.length){s.candles.setData([]);s.ema20.setData([]);s.ema50.setData([]);return}
+  const data=rows.map(d=>({time:Number(d.time),open:Number(d.open),high:Number(d.high),low:Number(d.low),close:Number(d.close)})).filter(d=>Number.isFinite(d.time)&&Number.isFinite(d.close));
+  s.last=data;s.candles.setData(data);
+  s.ema20.setData(indicators.ema20?calcEma(data,20):[]);
+  s.ema50.setData(indicators.ema50?calcEma(data,50):[]);
+  if(indicators.levels&&data.length){
+   const recent=data.slice(-30),hi=Math.max(...recent.map(d=>d.high)),lo=Math.min(...recent.map(d=>d.low));
+   s.candles.createPriceLine({price:hi,color:'#f2c45d',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed,axisLabelVisible:true,title:'R'});
+   s.candles.createPriceLine({price:lo,color:'#56d7e8',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed,axisLabelVisible:true,title:'S'});
+   indicators.levels=false;
+   document.querySelectorAll('[data-ind="levels"]').forEach(b=>b.classList.remove('active'));
+  }
+  s.chart.timeScale().fitContent();
+  const last=data[data.length-1];
+  const out=document.getElementById('ohlc');
+  if(out)out.textContent='O '+last.open.toFixed(2)+'  H '+last.high.toFixed(2)+'  L '+last.low.toFixed(2)+'  C '+last.close.toFixed(2);
+ };
+ const oldSetTf=window.setTf;
+ window.goldAiDrawHorizontal=false;
+ const draw=document.createElement('button');draw.className='toggle';draw.dataset.draw='hline';draw.textContent='＋ HORIZONTAL LINE';
+ draw.onclick=()=>{window.goldAiDrawHorizontal=!window.goldAiDrawHorizontal;draw.classList.toggle('active',window.goldAiDrawHorizontal)};
+ document.querySelectorAll('.charttools').forEach(el=>{if(el.closest('#chart')||el.closest('#chart2'))el.appendChild(draw.cloneNode(true))});
+ document.querySelectorAll('[data-draw="hline"]').forEach(b=>b.onclick=()=>{window.goldAiDrawHorizontal=true;document.querySelectorAll('[data-draw="hline"]').forEach(x=>x.classList.add('active'))});
+ window.addEventListener('resize',()=>Object.keys(instances).forEach(id=>{const el=document.getElementById(id);instances[id].chart.applyOptions({width:el.clientWidth})}));
+})();
+</script>
+</body></html>
