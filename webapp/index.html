@@ -84,6 +84,16 @@ nav button{color:#9e9588;font-size:9px}nav button span{font-size:18px}nav button
   <div class="chat-foot"><span>↳ ENTER — yuborish</span><span>AI javoblari moliyaviy kafolat emas</span></div>
  </div>
  <div class="ai-capabilities"><div><span>01</span><b>Market insight</b><small>Jonli narx va shamlar</small></div><div><span>02</span><b>Strategy lab</b><small>SMC, ICT, Price Action</small></div><div><span>03</span><b>Trade coaching</b><small>Risk va intizom</small></div></div>
+
+ <div class="card strategy-lab">
+  <div class="row"><div><div class="title">Strategy Lab</div><div class="tiny">Chatga yozgan strategiyangni indikatorga aylantir</div></div><span class="badge">AI BUILDER</span></div>
+  <button class="btn primary wide" id="compileStrategy" style="margin-top:10px">✦ Strategiyamni indikatorga aylantir</button>
+  <div id="strategyBuildStatus" class="tiny" style="margin-top:9px">Avval yuqoridagi AI suhbatga strategiya qoidalarini yoz.</div>
+  <div id="strategyPreview" class="resultbox" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:12px"><b class="title">Mening strategiyalarim</b><button class="btn" id="refreshStrategies">Yangilash ↻</button></div>
+  <div id="strategyList" class="tiny" style="margin-top:8px">Saqlangan strategiyalar yuklanmoqda...</div>
+  <div class="notice">Indikator faqat qo‘llab-quvvatlanadigan qoidalarni bajaradi. AI tuzgan qoidalarni grafikda yoqishdan oldin tekshir. Signallar demo/tahliliy, real order yubormaydi.</div>
+ </div>
 </section>
 
 <section id="more" class="page"><h1>Strategiyalar va kabinet</h1><div class="sub">GOLD AI modullari</div>
@@ -157,6 +167,13 @@ document.querySelectorAll('[data-strategy]').forEach(b=>b.onclick=()=>runStrateg
 $('runAI').onclick=async()=>{$('aiStatus').textContent='⏳ Trade AI bozorni tahlil qilmoqda...';$('aiResult').textContent='Kutilmoqda...';$('runAI').disabled=true;try{const r=await fetch('/api/ai-analysis',{cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'API '+r.status);$('aiStatus').textContent='Tahlil vaqti: '+new Date(d.updated_at).toLocaleString();$('aiResult').textContent=d.analysis}catch(e){$('aiStatus').textContent='Tahlil bajarilmadi';$('aiResult').textContent=e.message}finally{$('runAI').disabled=false}};
 
 const aiChatHistory=[];
+let activeUserStrategy=null;
+const telegramInitData=()=>window.Telegram?.WebApp?.initData||'';
+function strategyHeaders(){return {'Content-Type':'application/json','X-Telegram-Init-Data':telegramInitData()}}
+function showStrategySpec(spec){$('strategyPreview').textContent=spec.name+' • '+spec.timeframe.toUpperCase()+'\n'+(spec.description||'')+'\nIndikatorlar: '+spec.indicators.map(x=>x.type.toUpperCase()+x.period).join(', ')+'\nBUY: '+spec.buy.join(' + ')+'\nSELL: '+spec.sell.join(' + ')+'\n\nStrategiya saqlandi. Uni grafikda yoqishingiz mumkin.'}
+async function refreshStrategies(){const el=$('strategyList');try{const r=await fetch('/api/strategies',{headers:strategyHeaders(),cache:'no-store'}),d=await r.json();if(!r.ok)throw Error(d.error||'API '+r.status);el.innerHTML='';if(!d.strategies.length){el.textContent='Hali strategiya saqlanmagan.';return}d.strategies.forEach(item=>{const row=document.createElement('div');row.className='listrow';const info=document.createElement('span');info.textContent=item.spec.name+' • '+item.spec.timeframe.toUpperCase();const btn=document.createElement('button');btn.className='btn';btn.textContent=activeUserStrategy?.id===item.id?'Grafikda faol':'Grafikka qo‘shish';btn.onclick=()=>{activeUserStrategy={id:item.id,...item.spec};window.GOLDUserStrategy=activeUserStrategy;document.querySelectorAll('[data-page="chartpage"]').forEach(x=>x.click());if(window.renderChart){window.renderChart('chart');window.renderChart('chart2')}refreshStrategies()};row.append(info,btn);el.appendChild(row)})}catch(e){el.textContent='Strategiyalar yuklanmadi: '+e.message}}
+$('compileStrategy')?.addEventListener('click',async()=>{const description=[...aiChatHistory].reverse().find(x=>x.role==='user')?.text||'';if(description.length<20){$('strategyBuildStatus').textContent='Avval AI chatga kamida 20 belgilik strategiya qoidalarini yozing.';return}const b=$('compileStrategy');b.disabled=true;$('strategyBuildStatus').textContent='Trade AI qoidalarni indikator algoritmiga aylantiryapti...';try{const r=await fetch('/api/strategies/compile',{method:'POST',headers:strategyHeaders(),body:JSON.stringify({description})}),d=await r.json();if(!r.ok)throw Error(d.error||'Kompilyatsiya xatosi');showStrategySpec(d.spec);$('strategyBuildStatus').textContent='Tayyor va saqlandi. Endi uni grafikka qo‘shing.';await refreshStrategies()}catch(e){$('strategyBuildStatus').textContent='Indikator yaratilmadi: '+e.message}finally{b.disabled=false}});
+$('refreshStrategies')?.addEventListener('click',refreshStrategies);refreshStrategies();
 function addChatMessage(role,text){const wrap=document.createElement('div');wrap.className='chat-msg '+(role==='user'?'user':'assistant');const avatar=document.createElement('div');avatar.className='msg-avatar';avatar.textContent=role==='user'?'●':'✦';const content=document.createElement('div');content.className='msg-content';if(role!=='user'){const name=document.createElement('div');name.className='msg-name';name.textContent='TRADE AI • JAVOB';content.appendChild(name)}content.appendChild(document.createTextNode(text));wrap.append(avatar,content);$('chatMessages').appendChild(wrap);$('chatMessages').scrollTop=$('chatMessages').scrollHeight}
 async function sendAIChat(prefill){const box=$('chatInput'),text=(prefill??box.value).trim();if(!text||$('sendAIChat').disabled)return;box.value='';box.style.height='auto';addChatMessage('user',text);aiChatHistory.push({role:'user',text});$('sendAIChat').disabled=true;$('chatTyping').hidden=false;try{const r=await fetch('/api/ai-chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history:aiChatHistory.slice(-12,-1)})});const d=await r.json();if(!r.ok)throw Error(d.error||'AI server xatosi');addChatMessage('assistant',d.answer);aiChatHistory.push({role:'model',text:d.answer});if(aiChatHistory.length>12)aiChatHistory.splice(0,aiChatHistory.length-12)}catch(e){addChatMessage('assistant','Ulanishda xatolik: '+e.message+'\\nBirozdan so‘ng qayta urinib ko‘ring.')}finally{$('chatTyping').hidden=true;$('sendAIChat').disabled=false;box.focus()}}
 $('sendAIChat').addEventListener('click',()=>sendAIChat());$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendAIChat()}});$('chatInput').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,120)+'px'});document.querySelectorAll('[data-prompt]').forEach(b=>b.addEventListener('click',()=>sendAIChat(b.dataset.prompt)));$('clearAIChat').addEventListener('click',()=>{aiChatHistory.length=0;$('chatMessages').innerHTML='';addChatMessage('assistant','Yangi suhbat boshlandi. XAUUSD yoki trading bo‘yicha savolingizni yozing.')});
@@ -175,6 +192,19 @@ renderDemo();renderAlerts();load();syncDemoState();setInterval(load,60000);
  if(!window.LightweightCharts)return;
  const instances={};let drawingPoints=[],drawingLines=[];
  const enabled={ema20:true,ema50:true,sma200:false,bb:false,vwap:false,levels:false};
+ let customStrategy=null;
+ window.setGoldAIStrategy=(spec)=>{customStrategy=spec;ids.forEach(render)};
+ function ruleSeries(data,kind,period){if(kind==='ema'){if(data.length<period)return[];let prev=data[0].close,k=2/(period+1);return data.map((d,i)=>{prev=i?d.close*k+prev*(1-k):d.close;return prev})}let out=[],sum=0;data.forEach((d,i)=>{sum+=d.close;if(i>=period)sum-=data[i-period].close;out.push(i>=period-1?sum/period:null)});return out}
+ function testRule(rule,i,data,series){const d=data[i],p=data[i-1];if(!d||!p)return false;let m;
+ if((m=rule.match(/^ema_cross_up:(\d+):(\d+)$/))){const a=series['ema'+m[1]],b=series['ema'+m[2]];return !!a&&!!b&&a[i-1]!=null&&b[i-1]!=null&&a[i]>b[i]&&a[i-1]<=b[i-1]}
+ if((m=rule.match(/^ema_cross_down:(\d+):(\d+)$/))){const a=series['ema'+m[1]],b=series['ema'+m[2]];return !!a&&!!b&&a[i-1]!=null&&b[i-1]!=null&&a[i]<b[i]&&a[i-1]>=b[i-1]}
+ if((m=rule.match(/^close_above_(ema|sma):(\d+)$/))){const a=series[m[1]+m[2]];return !!a&&a[i]!=null&&d.close>a[i]}
+ if((m=rule.match(/^close_below_(ema|sma):(\d+)$/))){const a=series[m[1]+m[2]];return !!a&&a[i]!=null&&d.close<a[i]}
+ if(rule==='bullish_engulfing')return d.close>d.open&&p.close<p.open&&d.open<=p.close&&d.close>=p.open;
+ if(rule==='bearish_engulfing')return d.close<d.open&&p.close>p.open&&d.open>=p.close&&d.close<=p.open;
+ if(rule==='close_break_prev_high')return d.close>p.high;
+ if(rule==='close_break_prev_low')return d.close<p.low;
+ return false}
  function makeChart(id){
   const el=document.getElementById(id);if(!el)return null;
   const chart=LightweightCharts.createChart(el,{width:el.clientWidth||700,height:el.clientHeight||300,layout:{background:{type:'solid',color:'#211e19'},textColor:'#aaa092',fontFamily:'system-ui'},grid:{vertLines:{color:'#393126'},horzLines:{color:'#393126'}},rightPriceScale:{borderColor:'#514330',scaleMargins:{top:.12,bottom:.12}},timeScale:{borderColor:'#514330',timeVisible:true},crosshair:{mode:LightweightCharts.CrosshairMode.Normal},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true}});
@@ -207,6 +237,13 @@ renderDemo();renderAlerts();load();syncDemoState();setInterval(load,60000);
  function render(id){const s=instances[id];if(!s)return;const rows=market?.timeframes?.[tf]||[];if(!rows.length)return;let d=rows.map(x=>({time:+x.time,open:+x.open,high:+x.high,low:+x.low,close:+x.close,volume:+(x.volume||0)})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close));if(!d.length)return;s.last=d;
   const type=document.querySelector('.chartType')?.value||'candles';s.candles.applyOptions({visible:type==='candles'||type==='heikin'});s.bars.applyOptions({visible:type==='bars'});s.line.applyOptions({visible:type==='line'});s.area.applyOptions({visible:type==='area'});
   if(type==='line')s.line.setData(d.map(x=>({time:x.time,value:x.close})));else if(type==='area')s.area.setData(d.map(x=>({time:x.time,value:x.close})));else if(type==='bars')s.bars.setData(d);else s.candles.setData(type==='heikin'?heikin(d):d);
+  s.customLines=s.customLines||[];s.customLines.forEach(line=>{try{s.chart.removeSeries(line)}catch{}});s.customLines=[];
+  if(s.markerApi){try{s.markerApi.setMarkers([])}catch{}}
+  if(customStrategy&&customStrategy.timeframe===tf){
+   const calc={};(customStrategy.indicators||[]).forEach(ind=>{const key=ind.type+ind.period;calc[key]=ruleSeries(d,ind.type,ind.period);const line=s.chart.addSeries(LightweightCharts.LineSeries,{color:ind.color||'#e9bd72',lineWidth:2,priceLineVisible:false,lastValueVisible:true,title:ind.type.toUpperCase()+ind.period});line.setData(d.map((x,i)=>calc[key][i]==null?null:{time:x.time,value:calc[key][i]}).filter(Boolean));s.customLines.push(line)});
+   const markers=[];for(let i=1;i<d.length;i++){const buy=(customStrategy.buy||[]).length&&(customStrategy.buy||[]).every(r=>testRule(r,i,d,calc));const sell=(customStrategy.sell||[]).length&&(customStrategy.sell||[]).every(r=>testRule(r,i,d,calc));if(buy)markers.push({time:d[i].time,position:'belowBar',color:'#a9c58b',shape:'arrowUp',text:'BUY'});if(sell)markers.push({time:d[i].time,position:'aboveBar',color:'#e18a78',shape:'arrowDown',text:'SELL'})}
+   if(LightweightCharts.createSeriesMarkers){s.markerApi=LightweightCharts.createSeriesMarkers(s.candles,markers)}
+  }
   s.ema20.setData(enabled.ema20?ema(d,20):[]);s.ema50.setData(enabled.ema50?ema(d,50):[]);s.sma200.setData(enabled.sma200?average(d,200):[]);
   const closes=d.map(x=>x.close);if(enabled.bb&&d.length>=20){const mid=average(d,20),sd=d.map((x,i)=>{if(i<19)return null;const a=closes.slice(i-19,i+1),m=a.reduce((p,q)=>p+q,0)/20;return{time:x.time,value:Math.sqrt(a.reduce((p,q)=>p+(q-m)**2,0)/20)*2}}).filter(Boolean);s.bbU.setData(mid.map((x,i)=>({time:x.time,value:x.value+sd[i].value})));s.bbL.setData(mid.map((x,i)=>({time:x.time,value:x.value-sd[i].value})))}else{s.bbU.setData([]);s.bbL.setData([])}
   if(enabled.vwap){let pv=0,vol=0;const v=d.map(x=>{const z=x.volume||1;pv+=((x.high+x.low+x.close)/3)*z;vol+=z;return{time:x.time,value:pv/vol}});s.vwap.setData(v)}else s.vwap.setData([]);
