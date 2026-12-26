@@ -179,7 +179,8 @@ renderDemo();load();setInterval(load,60000);
  draw.onclick=()=>{window.goldAiDrawHorizontal=!window.goldAiDrawHorizontal;draw.classList.toggle('active',window.goldAiDrawHorizontal)};
  ['chart','chart2'].forEach(id=>{const el=document.getElementById(id)?.parentElement.querySelector('.charttools');if(el)el.appendChild(draw.cloneNode(true))});
  document.querySelectorAll('[data-draw="hline"]').forEach(b=>b.onclick=()=>{window.goldAiDrawHorizontal=true;document.querySelectorAll('[data-draw="hline"]').forEach(x=>x.classList.add('active'))});
- window.addEventListener('resize',()=>Object.keys(instances).forEach(id=>{const el=document.getElementById(id);instances[id].chart.applyOptions({width:el.clientWidth})}));\n if(market){window.renderChart('chart');window.renderChart('chart2')}
+ window.addEventListener('resize',()=>Object.keys(instances).forEach(id=>{const el=document.getElementById(id);instances[id].chart.applyOptions({width:el.clientWidth})}));
+ if(market){window.renderChart('chart');window.renderChart('chart2')}
 })();
 </script>
 </body></html>
