@@ -890,6 +890,64 @@ async def webapp_ai_analysis(request: web.Request) -> web.Response:
         return web.json_response({"error": str(exc)}, status=502)
 
 
+
+async def webapp_ai_chat(request: web.Request) -> web.Response:
+    """Dedicated conversational Trade AI endpoint with current XAUUSD context."""
+    try:
+        if request.content_length and request.content_length > 30_000:
+            raise web.HTTPRequestEntityTooLarge(max_size=30_000, actual_size=request.content_length)
+        payload = await request.json()
+        message = str(payload.get("message", "")).strip()
+        if not message or len(message) > 4000:
+            raise web.HTTPBadRequest(text="Xabar bo‘sh yoki 4000 belgidan uzun.")
+        history = payload.get("history", [])
+        if not isinstance(history, list):
+            history = []
+        clean_history = []
+        for item in history[-10:]:
+            if not isinstance(item, dict):
+                continue
+            role = item.get("role")
+            content = str(item.get("text", ""))[:4000]
+            if role in ("user", "model") and content:
+                clean_history.append({"role": role, "text": content})
+        market_context = None
+        try:
+            quote, m15, m5, m1 = await asyncio.gather(
+                asyncio.to_thread(get_spot),
+                asyncio.to_thread(get_candles, "15m", 80),
+                asyncio.to_thread(get_candles, "5m", 100),
+                asyncio.to_thread(get_candles, "1m", 100),
+            )
+            market_context = {
+                "symbol": "XAUUSD",
+                "spot_price_usd_per_oz": round(float(quote["price"]), 2),
+                "spot_source": quote.get("source", "unknown"),
+                "spot_as_of": quote.get("price_as_of"),
+                "spot_age_seconds": quote.get("age_seconds"),
+                "candles": {
+                    "M15": m15[-30:],
+                    "M5": m5[-40:],
+                    "M1": m1[-40:],
+                },
+            }
+        except Exception as market_exc:
+            logger.warning("Trade AI chat market context unavailable: %s", market_exc)
+        answer = await asyncio.to_thread(chat_with_gemini, clean_history, message, market_context)
+        return web.json_response({
+            "answer": answer,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "market_context_attached": market_context is not None,
+        })
+    except web.HTTPException as exc:
+        return web.json_response({"error": exc.text}, status=exc.status)
+    except GeminiError as exc:
+        return web.json_response({"error": str(exc)}, status=503)
+    except Exception as exc:
+        logger.exception("Mini App Trade AI chat failed")
+        return web.json_response({"error": str(exc)}, status=502)
+
+
 async def start_web_server(app: Application) -> None:
     web_app = web.Application()
     web_app.router.add_get("/", webapp_index)
@@ -899,6 +957,7 @@ async def start_web_server(app: Application) -> None:
     web_app.router.add_get("/api/demo-state", webapp_demo_state)
     web_app.router.add_post("/api/demo-state", webapp_demo_state)
     web_app.router.add_get("/api/ai-analysis", webapp_ai_analysis)
+    web_app.router.add_post("/api/ai-chat", webapp_ai_chat)
     web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
     runner = web.AppRunner(web_app)
     await runner.setup()
