@@ -14,3 +14,18 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
+      - name: Check Mini App JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("webapp/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, flags=re.I | re.S)
+          inline = [s for s in scripts if s.strip()]
+          if not inline:
+              raise SystemExit("No inline JavaScript found")
+          for i, source in enumerate(inline):
+              Path(f"/tmp/goldai-inline-{i}.js").write_text(source, encoding="utf-8")
+          print(f"Extracted {len(inline)} inline JavaScript blocks")
+          PY
+          for file in /tmp/goldai-inline-*.js; do node --check "$file"; done
