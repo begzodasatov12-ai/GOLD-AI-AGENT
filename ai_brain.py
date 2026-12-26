@@ -257,3 +257,78 @@ def analyze_live_market(m15, m5, m1, spot):
         return answer[:3900]
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise GeminiError("Trade AI tahlil javobi bo'sh yoki noto'g'ri formatda.") from exc
+
+
+def compile_user_strategy(description):
+    """Turn a user's natural-language strategy into a safe declarative indicator spec."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise GeminiError("GEMINI_API_KEY topilmadi.")
+    prompt = (
+        "Convert the user's XAUUSD strategy into SAFE JSON only. Keys: name,timeframe,description,indicators,buy,sell. "
+        "timeframe: 1m,5m,15m,30m,1h,4h. indicators: array of {type:ema|sma,period:2..200,color:#RRGGBB}. "
+        "buy and sell: arrays, AND logic. Allowed condition strings only: ema_cross_up:FAST:SLOW, "
+        "ema_cross_down:FAST:SLOW, close_above_ema:PERIOD, close_below_ema:PERIOD, "
+        "close_above_sma:PERIOD, close_below_sma:PERIOD, bullish_engulfing, bearish_engulfing, "
+        "close_break_prev_high, close_break_prev_low. Max 4 indicators and 4 conditions per side. "
+        "Do not return executable code. If unsupported rules exist, explain limitation in description. "
+        "Do not invent unspecified rules. User strategy: " + str(description)[:6000]
+    )
+    body = {"contents":[{"role":"user","parts":[{"text":prompt}]}],
+            "generationConfig":{"temperature":0.1,"responseMimeType":"application/json","maxOutputTokens":500}}
+    req = Request(f"{BASE_URL}/{MODEL}:generateContent", data=json.dumps(body).encode(),
+                  headers={"Content-Type":"application/json","x-goog-api-key":api_key,
+                           "User-Agent":"GOLD-AI-AGENT/1.0"}, method="POST")
+    try:
+        with urlopen(req, timeout=35) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:400]
+        raise GeminiError(f"Gemini HTTP {exc.code}: {detail or exc.reason}") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise GeminiError(f"Strategiya kompilyatsiyasi bajarilmadi: {type(exc).__name__}") from exc
+    try:
+        spec = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        raise GeminiError("Trade AI strategiyani JSON formatida qaytara olmadi.") from exc
+    if not isinstance(spec, dict):
+        raise GeminiError("Strategiya formati noto'g'ri.")
+    name = str(spec.get("name", "Mening strategiyam"))[:60].strip() or "Mening strategiyam"
+    timeframe = str(spec.get("timeframe", "5m")).lower()
+    if timeframe not in {"1m","5m","15m","30m","1h","4h"}:
+        timeframe = "5m"
+    indicators = []
+    for item in spec.get("indicators", [])[:4]:
+        if not isinstance(item, dict) or item.get("type") not in {"ema","sma"}:
+            continue
+        try:
+            period = int(item.get("period", 20))
+        except (TypeError, ValueError):
+            continue
+        if 2 <= period <= 200:
+            color = str(item.get("color", "#e9bd72"))
+            if not (len(color)==7 and color.startswith("#") and all(c in "0123456789abcdefABCDEF" for c in color[1:])):
+                color = "#e9bd72"
+            indicators.append({"type":item["type"],"period":period,"color":color})
+    import re
+    patterns = [r"ema_cross_up:\d{1,3}:\d{1,3}",r"ema_cross_down:\d{1,3}:\d{1,3}",
+                r"close_above_ema:\d{1,3}",r"close_below_ema:\d{1,3}",
+                r"close_above_sma:\d{1,3}",r"close_below_sma:\d{1,3}"]
+    def clean_rules(values):
+        result=[]
+        for value in values[:4] if isinstance(values,list) else []:
+            rule=str(value).strip().lower()
+            if rule in {"bullish_engulfing","bearish_engulfing","close_break_prev_high","close_break_prev_low"}:
+                result.append(rule)
+            elif any(re.fullmatch(pattern,rule) for pattern in patterns):
+                nums=[int(x) for x in re.findall(r"\d+",rule)]
+                if all(2 <= n <= 200 for n in nums):
+                    result.append(rule)
+        return result
+    buy,sell=clean_rules(spec.get("buy",[])),clean_rules(spec.get("sell",[]))
+    if not indicators:
+        indicators=[{"type":"ema","period":20,"color":"#e9bd72"},{"type":"ema","period":50,"color":"#d7b16e"}]
+    if not buy and not sell:
+        raise GeminiError("BUY/SELL uchun qo'llab-quvvatlanadigan qoidalar topilmadi. Strategiyani aniqroq yozing.")
+    return {"name":name,"timeframe":timeframe,"description":str(spec.get("description",""))[:500],
+            "indicators":indicators,"buy":buy,"sell":sell,"engine":"GOLD AI Rule Engine"}
