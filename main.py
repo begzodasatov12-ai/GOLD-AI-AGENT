@@ -1,4 +1,8 @@
 import asyncio
+import hashlib
+import hmac
+import json
+from urllib.parse import parse_qsl
 import logging
 import os
 import sqlite3
@@ -51,6 +55,13 @@ def _users_db() -> str:
 
 def _init_users_db() -> None:
     with sqlite3.connect(_users_db()) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS webapp_demo_accounts (
+                user_id INTEGER PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS bot_users (
                 user_id INTEGER PRIMARY KEY,
@@ -763,6 +774,81 @@ async def webapp_strategy(request: web.Request) -> web.Response:
         return web.json_response({"error": str(exc), "strategy": name}, status=502)
 
 
+
+async def _webapp_telegram_user_id(request: web.Request) -> int:
+    """Authenticate Telegram Mini App initData before accessing a personal demo account."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    init_data = request.headers.get("X-Telegram-Init-Data", "")
+    if not token or not init_data:
+        raise web.HTTPUnauthorized(text="Telegram Mini App autentifikatsiyasi topilmadi.")
+    fields = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = fields.pop("hash", "")
+    if not received_hash:
+        raise web.HTTPUnauthorized(text="Telegram initData hash mavjud emas.")
+    try:
+        auth_date = int(fields.get("auth_date", "0"))
+        user = json.loads(fields.get("user", "{}"))
+        user_id = int(user["id"])
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        raise web.HTTPUnauthorized(text="Telegram foydalanuvchi ma’lumoti noto‘g‘ri.")
+    now = int(datetime.now(timezone.utc).timestamp())
+    if auth_date <= 0 or now - auth_date > 86400 or auth_date > now + 60:
+        raise web.HTTPUnauthorized(text="Telegram sessiyasi eskirgan. Mini App’ni qayta oching.")
+    data_check_string = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
+    secret_key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    calculated = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calculated, received_hash):
+        raise web.HTTPUnauthorized(text="Telegram initData imzosi tasdiqlanmadi.")
+    return user_id
+
+
+async def webapp_demo_state(request: web.Request) -> web.Response:
+    """Load or save the authenticated user's demo-only account across devices."""
+    try:
+        user_id = await _webapp_telegram_user_id(request)
+        if request.method == "GET":
+            with sqlite3.connect(_users_db()) as db:
+                row = db.execute(
+                    "SELECT state_json, updated_at FROM webapp_demo_accounts WHERE user_id=?",
+                    (user_id,),
+                ).fetchone()
+            if row:
+                return web.json_response({"state": json.loads(row[0]), "updated_at": row[1], "saved": True})
+            return web.json_response({"state": None, "saved": False})
+        if request.content_length and request.content_length > 200_000:
+            raise web.HTTPRequestEntityTooLarge(max_size=200_000, actual_size=request.content_length)
+        state = await request.json()
+        if not isinstance(state, dict):
+            raise web.HTTPBadRequest(text="Demo hisob ma’lumoti noto‘g‘ri.")
+        allowed = {"balance", "positions", "history", "pendingOrders", "alerts"}
+        state = {key: state[key] for key in allowed if key in state}
+        for key in ("positions", "history", "pendingOrders", "alerts"):
+            if key in state and (not isinstance(state[key], list) or len(state[key]) > 2000):
+                raise web.HTTPBadRequest(text=f"{key} ro‘yxati noto‘g‘ri yoki juda katta.")
+        if "balance" in state and (
+            not isinstance(state["balance"], (int, float)) or not 0 <= state["balance"] <= 100_000_000
+        ):
+            raise web.HTTPBadRequest(text="Demo balans qiymati noto‘g‘ri.")
+        encoded = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+        encoded_size = len(encoded.encode("utf-8"))
+        if encoded_size > 180_000:
+            raise web.HTTPRequestEntityTooLarge(max_size=180_000, actual_size=encoded_size)
+        updated = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with sqlite3.connect(_users_db()) as db:
+            db.execute(
+                "INSERT INTO webapp_demo_accounts(user_id,state_json,updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at",
+                (user_id, encoded, updated),
+            )
+            db.commit()
+        return web.json_response({"saved": True, "updated_at": updated})
+    except web.HTTPException as exc:
+        return web.json_response({"error": exc.text}, status=exc.status)
+    except Exception:
+        logger.exception("Mini App demo account persistence failed")
+        return web.json_response({"error": "Demo hisobni saqlashda server xatosi."}, status=500)
+
+
 async def webapp_backtest(request: web.Request) -> web.Response:
     """Run the same conservative historical simulation exposed by the Telegram bot."""
     try:
@@ -810,6 +896,8 @@ async def start_web_server(app: Application) -> None:
     web_app.router.add_get("/api/market", webapp_market)
     web_app.router.add_get("/api/strategy", webapp_strategy)
     web_app.router.add_get("/api/backtest", webapp_backtest)
+    web_app.router.add_get("/api/demo-state", webapp_demo_state)
+    web_app.router.add_post("/api/demo-state", webapp_demo_state)
     web_app.router.add_get("/api/ai-analysis", webapp_ai_analysis)
     web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
     runner = web.AppRunner(web_app)
