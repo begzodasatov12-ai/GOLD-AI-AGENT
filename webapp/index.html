@@ -48,7 +48,8 @@ nav{position:fixed;z-index:5;bottom:0;left:0;right:0;display:grid;grid-template-
 const tg=window.Telegram?.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor('#071426');tg.setBackgroundColor('#071426')}
 const $=id=>document.getElementById(id);let market=null,tf='1m',state=loadState();
 function loadState(){try{const x=JSON.parse(localStorage.getItem('goldai_demo_v1'))||{};return{balance:Number(x.balance??10000),positions:Array.isArray(x.positions)?x.positions:[],history:Array.isArray(x.history)?x.history:[],pendingOrders:Array.isArray(x.pendingOrders)?x.pendingOrders:[],alerts:Array.isArray(x.alerts)?x.alerts:[]}}catch{return{balance:10000,positions:[],history:[],pendingOrders:[],alerts:[]}}}
-function save(){localStorage.setItem('goldai_demo_v1',JSON.stringify(state));renderDemo();renderAlerts()}
+let demoSyncTimer=null;function save(){localStorage.setItem('goldai_demo_v1',JSON.stringify(state));renderDemo();renderAlerts();if(tg?.initData){clearTimeout(demoSyncTimer);demoSyncTimer=setTimeout(()=>fetch('/api/demo-state',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify(state)}).catch(e=>console.warn('Demo sync failed',e)),500)}}
+async function syncDemoState(){if(!tg?.initData)return;try{const headers={'X-Telegram-Init-Data':tg.initData};const r=await fetch('/api/demo-state',{headers,cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'HTTP '+r.status);if(d.state&&typeof d.state==='object'){state={balance:Number(d.state.balance??10000),positions:Array.isArray(d.state.positions)?d.state.positions:[],history:Array.isArray(d.state.history)?d.state.history:[],pendingOrders:Array.isArray(d.state.pendingOrders)?d.state.pendingOrders:[],alerts:Array.isArray(d.state.alerts)?d.state.alerts:[]};localStorage.setItem('goldai_demo_v1',JSON.stringify(state));renderDemo();renderAlerts()}else{await fetch('/api/demo-state',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(state)})}}catch(e){console.warn('Telegram demo account sync unavailable:',e)}}
 function money(n){return '$'+Number(n).toFixed(2)}
 function pnlOf(p,price){return (p.side==='BUY'?(price-p.entry):(p.entry-price))*p.lots*100}
 function renderDemo(){
@@ -113,7 +114,7 @@ function renderAlerts(){const el=$('alertList');if(!el)return;el.innerHTML=state
 window.removeAlert=i=>{state.alerts.splice(i,1);save()};
 $('addAlert')?.addEventListener('click',()=>{const p=Number($('alertPrice').value);if(!p){alert('Narxni kiriting');return}state.alerts.push({symbol:'XAUUSD',price:p,direction:$('alertDirection').value,created:Date.now(),active:true});$('alertPrice').value='';save()});
 function checkAlerts(){const p=Number(market?.price||0);if(!p)return;let changed=false;state.alerts=state.alerts.filter(a=>{const hit=a.direction==='above'?p>=a.price:p<=a.price;if(!hit)return true;const msg='GOLD AI XAUUSD alert: '+a.price+' darajasi ishga tushdi. Joriy narx: '+p.toFixed(2);if('Notification'in window&&Notification.permission==='granted')new Notification('GOLD AI narx alerti',{body:msg});else alert(msg);changed=true;return false});if(changed)save()}
-renderDemo();renderAlerts();load();setInterval(load,60000);
+renderDemo();renderAlerts();load();syncDemoState();setInterval(load,60000);
 </script>
 <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 <script>
