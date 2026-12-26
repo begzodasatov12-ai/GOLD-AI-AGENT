@@ -698,12 +698,10 @@ async def webapp_index(request: web.Request) -> web.StreamResponse:
 
 
 async def webapp_market(request: web.Request) -> web.Response:
-    """Read-only market snapshot for the Telegram Mini App."""
-    tasks = [
-        asyncio.to_thread(get_spot),
-        asyncio.to_thread(get_candles, "1m", 60),
-        asyncio.to_thread(get_candles, "5m", 60),
-        asyncio.to_thread(get_candles, "15m", 60),
+    """Read-only XAUUSD snapshot for the GOLD AI Mini App."""
+    timeframes = ("1m", "5m", "15m", "30m", "1h", "4h")
+    tasks = [asyncio.to_thread(get_spot)] + [
+        asyncio.to_thread(get_candles, tf, 120) for tf in timeframes
     ]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     quote, *series = results
@@ -720,23 +718,72 @@ async def webapp_market(request: web.Request) -> web.Response:
             "status": quote.get("status"), "price_as_of": quote.get("price_as_of"),
             "age_seconds": quote.get("age_seconds"),
         })
-    for tf, result in zip(("1m", "5m", "15m"), series):
+    for tf, result in zip(timeframes, series):
         if isinstance(result, Exception):
             payload["errors"].append(f"{tf.upper()}: {result}")
             payload["timeframes"][tf] = []
         else:
             payload["timeframes"][tf] = [
-                {"time": int(c["time"]), "open": c["open"], "high": c["high"],
-                 "low": c["low"], "close": c["close"]}
-                for c in result[-60:]
+                {"time": int(c["time"]), "open": float(c["open"]), "high": float(c["high"]),
+                 "low": float(c["low"]), "close": float(c["close"])}
+                for c in result[-120:]
             ]
-    return web.json_response(payload)
+    response = web.json_response(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+async def webapp_strategy(request: web.Request) -> web.Response:
+    """Run an existing GOLD AI research strategy using completed market candles."""
+    name = request.query.get("name", "smc").lower()
+    try:
+        if name == "m30":
+            candles = await asyncio.to_thread(get_candles, "30m", 240)
+            result = analyze_m30(candles)
+        elif name == "h1":
+            candles = await asyncio.to_thread(get_candles, "1h", 200)
+            result = analyze_h1(candles)
+        elif name == "masterkey":
+            tfs = ("4h", "1h", "30m", "15m", "5m", "1m")
+            values = await asyncio.gather(*[
+                asyncio.to_thread(get_candles, tf, 200) for tf in tfs
+            ])
+            quote = await asyncio.to_thread(get_spot)
+            result = analyze_master(dict(zip(tfs, values)), quote)
+        else:
+            m15, m5, m1 = await asyncio.gather(*[
+                asyncio.to_thread(get_candles, tf, 200) for tf in ("15m", "5m", "1m")
+            ])
+            result = evaluate(m15, m5, m1)
+        return web.json_response({"strategy": name, "updated_at": datetime.now(timezone.utc).isoformat(),
+                                  "result": result}, dumps=lambda obj: __import__("json").dumps(obj, default=str))
+    except Exception as exc:
+        logger.exception("Mini App strategy request failed: %s", name)
+        return web.json_response({"error": str(exc), "strategy": name}, status=502)
+
+
+async def webapp_ai_analysis(request: web.Request) -> web.Response:
+    """Generate a live Trade AI analysis from the same market data used by the bot."""
+    try:
+        quote, m15, m5, m1 = await asyncio.gather(*[
+            asyncio.to_thread(get_spot),
+            asyncio.to_thread(get_candles, "15m", 100),
+            asyncio.to_thread(get_candles, "5m", 120),
+            asyncio.to_thread(get_candles, "1m", 120),
+        ])
+        answer = await asyncio.to_thread(analyze_live_market, m15, m5, m1, quote)
+        return web.json_response({"analysis": answer, "updated_at": datetime.now(timezone.utc).isoformat()})
+    except Exception as exc:
+        logger.exception("Mini App Trade AI analysis failed")
+        return web.json_response({"error": str(exc)}, status=502)
 
 
 async def start_web_server(app: Application) -> None:
     web_app = web.Application()
     web_app.router.add_get("/", webapp_index)
     web_app.router.add_get("/api/market", webapp_market)
+    web_app.router.add_get("/api/strategy", webapp_strategy)
+    web_app.router.add_get("/api/ai-analysis", webapp_ai_analysis)
     web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
     runner = web.AppRunner(web_app)
     await runner.setup()
