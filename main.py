@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl
 import logging
 import os
 import sqlite3
+import secrets
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
@@ -16,7 +17,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, ContextTyp
 from market_data import MarketDataError, get_candles, get_spot
 from signal_engine import analyze
 from strategy_engine import evaluate
-from ai_brain import review_setup, test_connection, chat_with_gemini, analyze_live_market, GeminiError
+from ai_brain import review_setup, test_connection, chat_with_gemini, analyze_live_market, compile_user_strategy, GeminiError
 from backtest_engine import run_backtest
 from paper_engine import reset as paper_reset, status as paper_status, step as paper_step
 from m30_zone_strategy import analyze_m30
@@ -60,6 +61,15 @@ def _init_users_db() -> None:
                 user_id INTEGER PRIMARY KEY,
                 state_json TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS webapp_strategies (
+                strategy_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                spec_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
             )
         """)
         db.execute("""
@@ -891,6 +901,47 @@ async def webapp_ai_analysis(request: web.Request) -> web.Response:
 
 
 
+
+async def webapp_strategies(request: web.Request) -> web.Response:
+    """List or compile a user's own saved strategy indicators."""
+    try:
+        user_id = await _webapp_telegram_user_id(request)
+        if request.method == "GET":
+            with sqlite3.connect(_users_db()) as db:
+                rows = db.execute(
+                    "SELECT strategy_id, spec_json, created_at FROM webapp_strategies WHERE user_id=? ORDER BY created_at DESC",
+                    (user_id,),
+                ).fetchall()
+            return web.json_response({"strategies": [
+                {"id": row[0], "spec": json.loads(row[1]), "created_at": row[2]} for row in rows
+            ]})
+        if request.content_length and request.content_length > 12_000:
+            raise web.HTTPRequestEntityTooLarge(max_size=12_000, actual_size=request.content_length)
+        payload = await request.json()
+        description = str(payload.get("description", "")).strip()
+        if len(description) < 20 or len(description) > 6000:
+            raise web.HTTPBadRequest(text="Strategiya tavsifi 20–6000 belgi oralig'ida bo'lishi kerak.")
+        spec = await asyncio.to_thread(compile_user_strategy, description)
+        strategy_id = secrets.token_hex(6)
+        created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        encoded = json.dumps(spec, ensure_ascii=False, separators=(",", ":"))
+        with sqlite3.connect(_users_db()) as db:
+            db.execute(
+                "INSERT INTO webapp_strategies(strategy_id,user_id,name,spec_json,created_at) VALUES(?,?,?,?,?)",
+                (strategy_id, user_id, spec["name"], encoded, created),
+            )
+            db.commit()
+        return web.json_response({"id": strategy_id, "spec": spec, "created_at": created, "saved": True})
+    except web.HTTPException as exc:
+        return web.json_response({"error": exc.text}, status=exc.status)
+    except GeminiError as exc:
+        return web.json_response({"error": str(exc)}, status=503)
+    except Exception as exc:
+        logger.exception("Mini App strategy compiler failed")
+        return web.json_response({"error": str(exc)}, status=500)
+
+
+
 async def webapp_ai_chat(request: web.Request) -> web.Response:
     """Dedicated conversational Trade AI endpoint with current XAUUSD context."""
     try:
@@ -958,6 +1009,8 @@ async def start_web_server(app: Application) -> None:
     web_app.router.add_post("/api/demo-state", webapp_demo_state)
     web_app.router.add_get("/api/ai-analysis", webapp_ai_analysis)
     web_app.router.add_post("/api/ai-chat", webapp_ai_chat)
+    web_app.router.add_get("/api/strategies", webapp_strategies)
+    web_app.router.add_post("/api/strategies/compile", webapp_strategies)
     web_app.router.add_static("/static/", os.path.join(os.path.dirname(__file__), "webapp"))
     runner = web.AppRunner(web_app)
     await runner.setup()
