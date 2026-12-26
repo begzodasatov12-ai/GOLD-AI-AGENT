@@ -168,7 +168,7 @@ renderDemo();load();setInterval(load,60000);
    indicators.levels=false;
    document.querySelectorAll('[data-ind="levels"]').forEach(b=>b.classList.remove('active'));
   }
-  s.chart.timeScale().fitContent();
+  if(s.tf!==tf){s.chart.timeScale().fitContent();s.tf=tf;}
   const last=data[data.length-1];
   const out=document.getElementById('ohlc');
   if(out)out.textContent='O '+last.open.toFixed(2)+'  H '+last.high.toFixed(2)+'  L '+last.low.toFixed(2)+'  C '+last.close.toFixed(2);
